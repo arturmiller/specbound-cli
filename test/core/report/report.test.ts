@@ -9,6 +9,7 @@ import {
   type Finding,
   type GateMode,
   loadCatalog,
+  parseCatalogSource,
   REPORT_SCHEMA_VERSION,
   type Report,
   type RunInput,
@@ -386,6 +387,22 @@ describe("buildReport", () => {
     });
     expect(validateContract("report", compared)).toEqual([]);
     expect(compared.findings.find((f) => f.controlId === "TAG-001")?.classification).toBe("new");
+  });
+
+  it("never carries the credentials of a catalog source", async () => {
+    const source = parseCatalogSource("git+https://x-access-token:TOKEN@host/org/cat.git@v1");
+    const catalog = await loadCatalog(fixtureSnapshot("catalogs/basic"), {
+      source: source.display,
+      commit: null,
+    });
+    const head = await assess({
+      snapshot: snap(fixtureFiles("repos/basic"), WORKING_TREE),
+      catalogs: [catalog],
+      specs: null,
+    });
+    const report = buildReport(singleRun(head));
+    expect(report.catalogs[0]?.source).toBe("git+https://host/org/cat.git@v1");
+    expect(JSON.stringify(report)).not.toContain("TOKEN");
   });
 
   it("is deterministic", () => {

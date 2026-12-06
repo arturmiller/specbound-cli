@@ -36,6 +36,34 @@ describe("parseCatalogSource", () => {
     });
   });
 
+  it.each([
+    [
+      "git+https://x-access-token:TOKEN@git.example.org/org/cat.git@v1",
+      "https://x-access-token:TOKEN@git.example.org/org/cat.git",
+      "git+https://git.example.org/org/cat.git@v1",
+    ],
+    [
+      "git+https://TOKEN@git.example.org/org/cat.git@v1",
+      "https://TOKEN@git.example.org/org/cat.git",
+      "git+https://git.example.org/org/cat.git@v1",
+    ],
+    [
+      "git+https://user:p@ss@git.example.org/org/cat@a@v1",
+      "https://user:p@ss@git.example.org/org/cat@a",
+      "git+https://git.example.org/org/cat@a@v1",
+    ],
+  ])("keeps the credentials of %s out of its display", (text, url, display) => {
+    const source = parseCatalogSource(text);
+    expect(source).toMatchObject({ kind: "git", url, ref: "v1", display });
+    expect(source.display).not.toContain("TOKEN");
+  });
+
+  it("keeps credentials out of the error about an invalid source", () => {
+    expect(() => parseCatalogSource("git+https://user:TOKEN@host/repo@")).toThrow(
+      "invalid catalog source: git+https://host/repo@",
+    );
+  });
+
   it("parses path sources and strips ./", () => {
     expect(parseCatalogSource("path:./catalogs/main")).toEqual({
       kind: "path",
