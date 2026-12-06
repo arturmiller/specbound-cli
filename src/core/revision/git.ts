@@ -76,11 +76,14 @@ export function runGit(args: string[], cwd: string): Promise<Buffer> {
   });
 }
 
-/** A failure of git as a usage error: git's own message, or `missing` if not a git repository. */
-function usageError(error: unknown, missing: (message: string) => string | null): SpecboundError {
+/**
+ * A failure of git as a usage error: what `recognize` makes of git's message, or else git's
+ * message itself.
+ */
+function usageError(error: unknown, recognize: (message: string) => string | null): SpecboundError {
   if (error instanceof SpecboundError) return error;
   const message = error instanceof Error ? error.message : String(error);
-  return new SpecboundError("usage", missing(message) ?? message);
+  return new SpecboundError("usage", recognize(message) ?? message);
 }
 
 export async function gitRoot(cwd: string): Promise<string> {
