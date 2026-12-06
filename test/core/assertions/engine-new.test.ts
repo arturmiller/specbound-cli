@@ -194,4 +194,51 @@ describe("assertion engine (new operators)", () => {
     expect(out.reason).toBe("undetermined");
     expect(out.explanation).toBe("assertion is too complex");
   });
+
+  it("an element failing several assertions gives one merged failure", () => {
+    const a = {
+      operator: "every",
+      path: "parameters",
+      assertions: [
+        { operator: "exists", path: "description" },
+        { operator: "exists", path: "example" },
+      ],
+    };
+    const out = evaluateAssertions([a], op([p("a")]));
+    expect(out.failures).toEqual([
+      {
+        elementKey: "parameter:query:a",
+        elementPointer: "/paths/~1u/get/parameters/a",
+        explanation:
+          "parameter:query:a: required field description is missing; required field example is missing",
+      },
+    ]);
+  });
+
+  it("notEmpty ignores $-prefixed metadata keys", () => {
+    const a = { operator: "every", path: "xs", assertions: [{ operator: "notEmpty" }] };
+    expect(evaluateAssertions([a], { xs: [{ $key: "k", $pointer: "/p" }] }).reason).toBe("fail");
+    expect(evaluateAssertions([a], { xs: [{ $key: "k", name: "n" }] }).reason).toBe("pass");
+  });
+
+  it("every fails when one element fails and another is undetermined", () => {
+    const a = {
+      operator: "every",
+      path: "xs",
+      assertions: [{ operator: "equals", path: "v", expected: 1 }],
+    };
+    expect(evaluateAssertions([a], { xs: [{ v: 2 }, {}] }).reason).toBe("fail");
+  });
+
+  it("nested every uses the index when the outer element has no $key", () => {
+    const a = {
+      operator: "every",
+      path: "outer",
+      assertions: [
+        { operator: "every", path: "inner", assertions: [{ operator: "notEmpty", path: "s" }] },
+      ],
+    };
+    const out = evaluateAssertions([a], { outer: [{ inner: [{ $key: "scheme:a", s: [] }] }] });
+    expect(out.failures[0]?.elementKey).toBe("#0/scheme:a");
+  });
 });

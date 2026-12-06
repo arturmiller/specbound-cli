@@ -242,25 +242,35 @@ function elementPointerOf(element: JsonValue): string | null {
 function elementFailures(element: JsonValue, index: number, outcome: AssertionOutcome): Failure[] {
   const key = elementKeyOf(element, index);
   const pointer = elementPointerOf(element);
-  return outcome.failures.map((failure) => {
+  const own = outcome.failures.filter((failure) => failure.elementKey === null);
+  const merged: Failure[] =
+    own.length === 0
+      ? []
+      : [
+          {
+            elementKey: key,
+            elementPointer: pointer,
+            explanation: `${key}: ${own.map((failure) => failure.explanation).join("; ")}`,
+          },
+        ];
+  const nested = outcome.failures.flatMap((failure): Failure[] => {
     if (failure.elementKey === null) {
-      return {
-        elementKey: key,
-        elementPointer: pointer,
-        explanation: `${key}: ${failure.explanation}`,
-      };
+      return [];
     }
     const prefix = `${failure.elementKey}: `;
     const rest = failure.explanation.startsWith(prefix)
       ? failure.explanation.slice(prefix.length)
       : failure.explanation;
     const joined = `${key}/${failure.elementKey}`;
-    return {
-      elementKey: joined,
-      elementPointer: failure.elementPointer ?? pointer,
-      explanation: `${joined}: ${rest}`,
-    };
+    return [
+      {
+        elementKey: joined,
+        elementPointer: failure.elementPointer ?? pointer,
+        explanation: `${joined}: ${rest}`,
+      },
+    ];
   });
+  return [...merged, ...nested];
 }
 
 const every: Evaluator = (assertion, ctx, depth) => {
@@ -360,7 +370,7 @@ const notEmpty: Evaluator = (assertion, ctx) => {
     typeof v === "string" || Array.isArray(v)
       ? v.length
       : typeof v === "object" && v !== null
-        ? Object.keys(v).length
+        ? Object.keys(v).filter((k) => !k.startsWith("$")).length
         : -1;
   if (size < 0) {
     return fail(`field ${path} cannot be empty or non-empty`);
