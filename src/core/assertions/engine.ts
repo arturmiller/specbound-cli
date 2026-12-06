@@ -1,3 +1,4 @@
+import { RE2JS } from "re2js";
 import { type JsonValue, sameJson } from "../json.js";
 
 export type Reason = "pass" | "fail" | "undetermined";
@@ -18,11 +19,42 @@ const PATH = /^[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z_][A-Za-z0-9_-]*)*$/;
 const MAX_PATH_LENGTH = 500;
 const MAX_DEPTH = 16;
 const MAX_GROUP_SIZE = 32;
+const MAX_STEPS = 100_000;
+const MAX_LIST_ELEMENTS = 10_000;
+const MAX_PATTERN_LENGTH = 1000;
+const MAX_MATCHED_STRING = 100_000;
+const MAX_IN_VALUES = 256;
 
 type Assertion = Record<string, unknown>;
 
 interface Context {
   value: JsonValue;
+  budget: { steps: number };
+}
+
+class BudgetExceeded extends Error {}
+
+function step(ctx: Context): void {
+  ctx.budget.steps += 1;
+  if (ctx.budget.steps > MAX_STEPS) {
+    throw new BudgetExceeded();
+  }
+}
+
+/** True for the marker an unresolved reference leaves in the observed value. */
+export function isUnresolvedMarker(value: JsonValue): boolean {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    typeof value.$unresolved === "string"
+  );
+}
+
+function unresolved(marker: JsonValue): AssertionOutcome {
+  const record = marker as { [key: string]: JsonValue };
+  const cause = typeof record.cause === "string" ? record.cause : "unknown";
+  return undetermined(`reference ${record.$unresolved as string} is not resolved (${cause})`);
 }
 
 type Evaluator = (assertion: Assertion, ctx: Context, depth: number) => AssertionOutcome;
@@ -97,33 +129,46 @@ function group(combine: (outcomes: AssertionOutcome[]) => AssertionOutcome): Eva
 
 type Lookup = { found: true; value: JsonValue } | { found: false; outcome: AssertionOutcome };
 
+const label = (assertion: Assertion): string =>
+  typeof assertion.path === "string" ? assertion.path : "value";
+
 function lookup(
   assertion: Assertion,
   ctx: Context,
   missing: (path: string) => AssertionOutcome,
 ): Lookup {
   const path = assertion.path;
-  if (typeof path !== "string" || path.length > MAX_PATH_LENGTH || !PATH.test(path)) {
+  if (
+    path !== undefined &&
+    (typeof path !== "string" || path.length > MAX_PATH_LENGTH || !PATH.test(path))
+  ) {
     return { found: false, outcome: undetermined("assertion path is invalid") };
   }
   let current: JsonValue = ctx.value;
-  for (const segment of path.split(".")) {
+  for (const segment of path === undefined ? [] : path.split(".")) {
+    if (isUnresolvedMarker(current)) {
+      return { found: false, outcome: unresolved(current) };
+    }
     if (typeof current !== "object" || current === null || Array.isArray(current)) {
-      return { found: false, outcome: undetermined("observed structure is incomplete") };
+      return {
+        found: false,
+        outcome: undetermined("observed structure is incomplete"),
+      };
     }
     if (!Object.hasOwn(current, segment)) {
-      return { found: false, outcome: missing(path) };
+      return { found: false, outcome: missing(path as string) };
     }
     current = current[segment] as JsonValue;
+  }
+  if (isUnresolvedMarker(current)) {
+    return { found: false, outcome: unresolved(current) };
   }
   return { found: true, value: current };
 }
 
 const exists: Evaluator = (assertion, ctx) => {
   const found = lookup(assertion, ctx, (path) => fail(`required field ${path} is missing`));
-  return found.found
-    ? pass(`required field ${assertion.path as string} is present`)
-    : found.outcome;
+  return found.found ? pass(`required field ${label(assertion)} is present`) : found.outcome;
 };
 
 const equals: Evaluator = (assertion, ctx) => {
@@ -134,7 +179,7 @@ const equals: Evaluator = (assertion, ctx) => {
   if (!found.found) {
     return found.outcome;
   }
-  const path = assertion.path as string;
+  const path = label(assertion);
   try {
     return sameJson(found.value, assertion.expected as JsonValue)
       ? pass(`comparison for ${path} matches`)
@@ -144,14 +189,199 @@ const equals: Evaluator = (assertion, ctx) => {
   }
 };
 
+const missingList = (path: string) => undetermined(`list ${path} is missing`);
+
+/** Evaluates every child assertion against one list element; all must hold. */
+function evaluateElement(children: unknown[], element: JsonValue, ctx: Context, depth: number) {
+  step(ctx);
+  if (isUnresolvedMarker(element)) {
+    return unresolved(element);
+  }
+  const elementCtx: Context = { value: element, budget: ctx.budget };
+  return combineAll(children.map((child) => evaluate(child, elementCtx, depth + 1)));
+}
+
+function listOf(assertion: Assertion, ctx: Context): { list: JsonValue[] } | AssertionOutcome {
+  const children = assertion.assertions;
+  if (!validGroup(children)) {
+    return undetermined("assertion group is invalid");
+  }
+  const found = lookup(assertion, ctx, (path) => missingList(path));
+  if (!found.found) {
+    return found.outcome;
+  }
+  if (!Array.isArray(found.value)) {
+    return undetermined(`field ${label(assertion)} is not a list`);
+  }
+  if (found.value.length > MAX_LIST_ELEMENTS) {
+    return undetermined(`list ${label(assertion)} has too many elements`);
+  }
+  return { list: found.value };
+}
+
+function elementKeyOf(element: JsonValue, index: number): string {
+  if (typeof element === "object" && element !== null && !Array.isArray(element)) {
+    const key = element.$key;
+    if (typeof key === "string") {
+      return key;
+    }
+  }
+  return `#${index}`;
+}
+
+function elementPointerOf(element: JsonValue): string | null {
+  if (typeof element === "object" && element !== null && !Array.isArray(element)) {
+    const pointer = element.$pointer;
+    if (typeof pointer === "string") {
+      return pointer;
+    }
+  }
+  return null;
+}
+
+function elementFailures(element: JsonValue, index: number, outcome: AssertionOutcome): Failure[] {
+  const key = elementKeyOf(element, index);
+  const pointer = elementPointerOf(element);
+  return outcome.failures.map((failure) => {
+    if (failure.elementKey === null) {
+      return {
+        elementKey: key,
+        elementPointer: pointer,
+        explanation: `${key}: ${failure.explanation}`,
+      };
+    }
+    const prefix = `${failure.elementKey}: `;
+    const rest = failure.explanation.startsWith(prefix)
+      ? failure.explanation.slice(prefix.length)
+      : failure.explanation;
+    const joined = `${key}/${failure.elementKey}`;
+    return {
+      elementKey: joined,
+      elementPointer: failure.elementPointer ?? pointer,
+      explanation: `${joined}: ${rest}`,
+    };
+  });
+}
+
+const every: Evaluator = (assertion, ctx, depth) => {
+  const subject = listOf(assertion, ctx);
+  if (!("list" in subject)) {
+    return subject;
+  }
+  const children = assertion.assertions as unknown[];
+  const outcomes = subject.list.map((element) => evaluateElement(children, element, ctx, depth));
+  const failures = outcomes.flatMap((outcome, i) =>
+    outcome.reason === "fail" ? elementFailures(subject.list[i] as JsonValue, i, outcome) : [],
+  );
+  if (failures.length > 0) {
+    return {
+      reason: "fail",
+      explanation: `at least one element is not satisfied: ${failures[0]?.explanation ?? ""}`,
+      failures,
+    };
+  }
+  if (outcomes.every((o) => o.reason === "pass")) {
+    return pass("all elements are satisfied");
+  }
+  return incomplete(outcomes);
+};
+
+const some: Evaluator = (assertion, ctx, depth) => {
+  const subject = listOf(assertion, ctx);
+  if (!("list" in subject)) {
+    return subject;
+  }
+  const children = assertion.assertions as unknown[];
+  const outcomes = subject.list.map((element) => evaluateElement(children, element, ctx, depth));
+  if (outcomes.some((o) => o.reason === "pass")) {
+    return pass("at least one element is satisfied");
+  }
+  if (outcomes.every((o) => o.reason === "fail")) {
+    return fail(`no element of ${label(assertion)} is satisfied`);
+  }
+  return incomplete(outcomes);
+};
+
+const matches: Evaluator = (assertion, ctx) => {
+  const pattern = assertion.pattern;
+  if (typeof pattern !== "string" || pattern.length === 0 || pattern.length > MAX_PATTERN_LENGTH) {
+    return undetermined("pattern is missing or too long");
+  }
+  let compiled: RE2JS;
+  try {
+    compiled = RE2JS.compile(pattern);
+  } catch {
+    return undetermined("pattern is not valid RE2 syntax");
+  }
+  const found = lookup(assertion, ctx, (path) => undetermined(`matched field ${path} is missing`));
+  if (!found.found) {
+    return found.outcome;
+  }
+  const path = label(assertion);
+  if (typeof found.value !== "string") {
+    return fail(`field ${path} is not a string`);
+  }
+  if (found.value.length > MAX_MATCHED_STRING) {
+    return undetermined(`field ${path} is too long to match`);
+  }
+  return compiled.matches(found.value)
+    ? pass(`field ${path} matches the pattern`)
+    : fail(`field ${path} does not match the pattern`);
+};
+
+const isIn: Evaluator = (assertion, ctx) => {
+  const values = assertion.values;
+  if (!Array.isArray(values) || values.length === 0 || values.length > MAX_IN_VALUES) {
+    return undetermined("allowed values are missing or invalid");
+  }
+  const found = lookup(assertion, ctx, (path) => undetermined(`compared field ${path} is missing`));
+  if (!found.found) {
+    return found.outcome;
+  }
+  const path = label(assertion);
+  const current = found.value;
+  try {
+    return values.some((v) => sameJson(current, v as JsonValue))
+      ? pass(`field ${path} is an allowed value`)
+      : fail(`field ${path} is not an allowed value`);
+  } catch {
+    return undetermined("comparison is too complex");
+  }
+};
+
+const notEmpty: Evaluator = (assertion, ctx) => {
+  const found = lookup(assertion, ctx, (path) => fail(`required field ${path} is missing`));
+  if (!found.found) {
+    return found.outcome;
+  }
+  const path = label(assertion);
+  const v = found.value;
+  const size =
+    typeof v === "string" || Array.isArray(v)
+      ? v.length
+      : typeof v === "object" && v !== null
+        ? Object.keys(v).length
+        : -1;
+  if (size < 0) {
+    return fail(`field ${path} cannot be empty or non-empty`);
+  }
+  return size > 0 ? pass(`field ${path} is not empty`) : fail(`field ${path} is empty`);
+};
+
 const OPERATORS: Record<string, Evaluator> = {
   all: group(combineAll),
   any: group(combineAny),
   equals,
+  every,
   exists,
+  in: isIn,
+  matches,
+  notEmpty,
+  some,
 };
 
 function evaluate(assertion: unknown, ctx: Context, depth: number): AssertionOutcome {
+  step(ctx);
   if (depth > MAX_DEPTH || !isRecord(assertion)) {
     return undetermined("assertion is invalid or too complex");
   }
@@ -167,6 +397,13 @@ export function evaluateAssertions(assertions: unknown, value: JsonValue): Asser
   if (!validGroup(assertions)) {
     return undetermined("assertions are missing or invalid");
   }
-  const ctx: Context = { value };
-  return combineAll(assertions.map((assertion) => evaluate(assertion, ctx, 0)));
+  const ctx: Context = { value, budget: { steps: 0 } };
+  try {
+    return combineAll(assertions.map((assertion) => evaluate(assertion, ctx, 0)));
+  } catch (error) {
+    if (error instanceof BudgetExceeded) {
+      return undetermined("assertion is too complex");
+    }
+    throw error;
+  }
 }

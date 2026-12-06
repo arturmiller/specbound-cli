@@ -1,0 +1,197 @@
+import { describe, expect, it } from "vitest";
+import { evaluateAssertions, isUnresolvedMarker } from "../../../src/core/assertions/engine.js";
+import type { JsonValue } from "../../../src/core/json.js";
+
+const op = (params: JsonValue[]) => ({ parameters: params });
+const p = (name: string, extra: object = {}): JsonValue => ({
+  $key: `parameter:query:${name}`,
+  $pointer: `/paths/~1u/get/parameters/${name}`,
+  name,
+  ...extra,
+});
+const everyDescribed = {
+  operator: "every",
+  path: "parameters",
+  assertions: [{ operator: "exists", path: "description" }],
+};
+
+describe("assertion engine (new operators)", () => {
+  it("every yields one failure per failing element with its key and pointer", () => {
+    const out = evaluateAssertions(
+      [everyDescribed],
+      op([p("limit"), p("q", { description: "x" }), p("offset")]),
+    );
+    expect(out.reason).toBe("fail");
+    expect(out.failures.map((f) => f.elementKey)).toEqual([
+      "parameter:query:limit",
+      "parameter:query:offset",
+    ]);
+    expect(out.failures[0]).toEqual({
+      elementKey: "parameter:query:limit",
+      elementPointer: "/paths/~1u/get/parameters/limit",
+      explanation: "parameter:query:limit: required field description is missing",
+    });
+  });
+
+  it("every on an empty list passes, some on an empty list fails", () => {
+    expect(evaluateAssertions([everyDescribed], op([])).reason).toBe("pass");
+    expect(evaluateAssertions([{ ...everyDescribed, operator: "some" }], op([])).reason).toBe(
+      "fail",
+    );
+  });
+
+  it("every and some need a list", () => {
+    for (const operator of ["every", "some"]) {
+      const a = { ...everyDescribed, operator };
+      expect(evaluateAssertions([a], {}).reason).toBe("undetermined");
+      expect(evaluateAssertions([a], { parameters: "x" }).reason).toBe("undetermined");
+    }
+  });
+
+  it("some passes when one element passes and keeps one subject-level failure otherwise", () => {
+    const some = { ...everyDescribed, operator: "some" };
+    expect(evaluateAssertions([some], op([p("a"), p("b", { description: "d" })])).reason).toBe(
+      "pass",
+    );
+    const out = evaluateAssertions([some], op([p("a")]));
+    expect(out.reason).toBe("fail");
+    expect(out.failures).toHaveLength(1);
+    expect(out.failures[0]?.elementKey).toBeNull();
+  });
+
+  it("nested every joins element keys", () => {
+    const value = {
+      effectiveSecurity: [{ $key: "security:0", schemes: [{ $key: "scheme:a", scopes: [] }] }],
+    };
+    const assertion = {
+      operator: "every",
+      path: "effectiveSecurity",
+      assertions: [
+        {
+          operator: "every",
+          path: "schemes",
+          assertions: [{ operator: "notEmpty", path: "scopes" }],
+        },
+      ],
+    };
+    const out = evaluateAssertions([assertion], value);
+    expect(out.failures[0]?.elementKey).toBe("security:0/scheme:a");
+    expect(out.failures[0]?.explanation).toBe("security:0/scheme:a: field scopes is empty");
+  });
+
+  it("element failures survive inside all, and collapse inside any", () => {
+    const inAll = evaluateAssertions(
+      [{ operator: "all", assertions: [everyDescribed] }],
+      op([p("a")]),
+    );
+    expect(inAll.failures[0]?.elementKey).toBe("parameter:query:a");
+  });
+
+  it("elements without $key use their index", () => {
+    const out = evaluateAssertions(
+      [
+        {
+          operator: "every",
+          path: "tags",
+          assertions: [{ operator: "matches", pattern: "[a-z]+" }],
+        },
+      ],
+      { tags: ["ok", "Bad"] },
+    );
+    expect(out.failures[0]?.elementKey).toBe("#1");
+    expect(out.failures[0]?.elementPointer).toBeNull();
+  });
+
+  it("matches is a full RE2 match and rejects bad patterns", () => {
+    const m = (pattern: string, v: JsonValue) =>
+      evaluateAssertions([{ operator: "matches", path: "id", pattern }], {
+        id: v,
+      }).reason;
+    expect(m("[a-z][a-zA-Z0-9]*", "getUser")).toBe("pass");
+    expect(m("[a-z]+", "getUser")).toBe("fail");
+    expect(m("(a)\\1", "aa")).toBe("undetermined");
+    expect(m("[a-z]+", 5)).toBe("fail");
+    expect(m("x".repeat(1001), "x")).toBe("undetermined");
+    expect(m("x", "x".repeat(100_001))).toBe("undetermined");
+    expect(evaluateAssertions([{ operator: "matches", path: "id", pattern: "x" }], {}).reason).toBe(
+      "undetermined",
+    );
+  });
+
+  it("in and notEmpty", () => {
+    const inS = (values: JsonValue[], v: JsonValue = { s: "201" }) =>
+      evaluateAssertions([{ operator: "in", path: "s", values }], v).reason;
+    expect(inS(["200", "201"])).toBe("pass");
+    expect(inS(["200"])).toBe("fail");
+    expect(inS([])).toBe("undetermined");
+    expect(inS(Array(257).fill("x"))).toBe("undetermined");
+    expect(inS(["200"], {})).toBe("undetermined");
+    expect(evaluateAssertions([{ operator: "notEmpty", path: "x" }], { x: [] }).reason).toBe(
+      "fail",
+    );
+    expect(evaluateAssertions([{ operator: "notEmpty", path: "x" }], { x: "a" }).reason).toBe(
+      "pass",
+    );
+    expect(evaluateAssertions([{ operator: "notEmpty", path: "x" }], { x: { k: 1 } }).reason).toBe(
+      "pass",
+    );
+    expect(evaluateAssertions([{ operator: "notEmpty", path: "x" }], { x: 3 }).reason).toBe("fail");
+    const missing = evaluateAssertions([{ operator: "notEmpty", path: "x" }], {});
+    expect(missing.reason).toBe("fail");
+    expect(missing.explanation).toContain("required field x is missing");
+  });
+
+  it("path is optional and means the current value", () => {
+    expect(evaluateAssertions([{ operator: "equals", expected: 1 }], 1).reason).toBe("pass");
+    expect(evaluateAssertions([{ operator: "notEmpty" }], "").reason).toBe("fail");
+  });
+
+  it("unresolved markers make the assertion undetermined", () => {
+    const v = { body: { $unresolved: "https://x/y.yaml", cause: "remote" } };
+    const out = evaluateAssertions([{ operator: "exists", path: "body.description" }], v);
+    expect(out.reason).toBe("undetermined");
+    expect(out.explanation).toContain("reference https://x/y.yaml is not resolved (remote)");
+    expect(evaluateAssertions([{ operator: "exists", path: "body" }], v).reason).toBe(
+      "undetermined",
+    );
+    const list = { parameters: [{ $unresolved: "#/x", cause: "missing" }] };
+    expect(evaluateAssertions([everyDescribed], list).reason).toBe("undetermined");
+    expect(isUnresolvedMarker({ $unresolved: "a" })).toBe(true);
+    expect(isUnresolvedMarker({ $unresolved: 1 })).toBe(false);
+    expect(isUnresolvedMarker([])).toBe(false);
+  });
+
+  it("any collapses element failures into one subject-level failure", () => {
+    const out = evaluateAssertions(
+      [
+        {
+          operator: "any",
+          assertions: [everyDescribed, { operator: "exists", path: "nope" }],
+        },
+      ],
+      op([p("a")]),
+    );
+    expect(out.failures).toHaveLength(1);
+    expect(out.failures[0]?.elementKey).toBeNull();
+  });
+
+  it("list and step limits give undetermined", () => {
+    const big = {
+      parameters: Array.from({ length: 10_001 }, (_, i) => ({ $key: `k${i}` })),
+    };
+    expect(evaluateAssertions([everyDescribed], big).reason).toBe("undetermined");
+    const ok = {
+      parameters: Array.from({ length: 10_000 }, (_, i) => ({
+        $key: `k${i}`,
+        description: "d",
+      })),
+    };
+    expect(evaluateAssertions([everyDescribed], ok).reason).toBe("pass");
+
+    let node: unknown = { operator: "exists", path: "a" };
+    for (let i = 0; i < 16; i++) node = { operator: "all", assertions: Array(32).fill(node) };
+    const out = evaluateAssertions([node], { a: 1 });
+    expect(out.reason).toBe("undetermined");
+    expect(out.explanation).toBe("assertion is too complex");
+  });
+});
