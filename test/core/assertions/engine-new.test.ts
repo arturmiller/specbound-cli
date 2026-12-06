@@ -88,7 +88,7 @@ describe("assertion engine (new operators)", () => {
     expect(inAll.failures[0]?.elementKey).toBe("parameter:query:a");
   });
 
-  it("elements without $key use their index", () => {
+  it("string elements are keyed by their value, repeated ones also by their index", () => {
     const out = evaluateAssertions(
       [
         {
@@ -97,10 +97,35 @@ describe("assertion engine (new operators)", () => {
           assertions: [{ operator: "matches", pattern: "[a-z]+" }],
         },
       ],
-      { tags: ["ok", "Bad"] },
+      { tags: ["ok", "Bad", "Bad"] },
     );
-    expect(out.failures[0]?.elementKey).toBe("#1");
+    expect(out.failures.map((f) => f.elementKey)).toEqual(["Bad", "Bad#2"]);
+    expect(out.failures[0]?.explanation).toBe("Bad: field value does not match the pattern");
     expect(out.failures[0]?.elementPointer).toBeNull();
+  });
+
+  it("other elements without $key use their index", () => {
+    const out = evaluateAssertions(
+      [{ operator: "every", path: "xs", assertions: [{ operator: "in", values: [1] }] }],
+      { xs: [1, 2, { a: 1 }] },
+    );
+    expect(out.failures.map((f) => f.elementKey)).toEqual(["#1", "#2"]);
+  });
+
+  it("equals and in are undetermined when the compared value holds a marker", () => {
+    const unresolved = { $unresolved: "https://x/y.yaml", cause: "remote" };
+    const invalid = { $invalid: "/a", expected: "map", found: "string" };
+    for (const marker of [unresolved, invalid]) {
+      const value = { v: { list: [{ deep: marker }] } };
+      for (const assertion of [
+        { operator: "equals", path: "v", expected: { list: [] } },
+        { operator: "in", path: "v", values: [1] },
+      ]) {
+        const out = evaluateAssertions([assertion], value);
+        expect(out.reason).toBe("undetermined");
+        expect(out.explanation).toContain(marker === unresolved ? "https://x/y.yaml" : "/a");
+      }
+    }
   });
 
   it("matches is a full RE2 match and rejects bad patterns", () => {

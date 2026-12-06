@@ -54,7 +54,8 @@ function inspect(path: string, doc: LoadedDocument): Inspected {
     return { kind: "spec", spec: { path, doc, format: "json-schema", version: schema } };
   }
   if (Object.hasOwn(value, "swagger")) {
-    return String(value.swagger) === "2.0"
+    // An unquoted `swagger: 2.0` in YAML is the number 2.
+    return value.swagger === "2.0" || value.swagger === 2
       ? { kind: "swagger" }
       : { kind: "problem", explanation: `unsupported Swagger version ${String(value.swagger)}` };
   }

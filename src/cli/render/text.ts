@@ -110,7 +110,8 @@ function problemLine(problem: SpecProblem): string {
   return `  ${e(where)}: ${e(problem.explanation)}`;
 }
 
-function noticeLine(notice: Notice, c: Colors): string {
+/** One notice as a line: level, location if any, and message. */
+export function noticeLine(notice: Notice, c: Colors): string {
   const level = notice.level === "warning" ? c.yellow("warning:") : "info:";
   let where = "";
   if (notice.path !== undefined) {

@@ -12,6 +12,8 @@ import { createRepo } from "../../helpers/git-repo.js";
 import { snap } from "../../helpers/snapshot.js";
 
 const gitCalls = vi.hoisted(() => [] as { env: NodeJS.ProcessEnv | undefined }[]);
+/** When set, `git ls-remote` prints this instead of running. */
+const fakeLsRemote = vi.hoisted(() => ({ output: null as string | null }));
 
 vi.mock("node:child_process", async (importOriginal) => {
   const original = await importOriginal<typeof import("node:child_process")>();
@@ -20,9 +22,13 @@ vi.mock("node:child_process", async (importOriginal) => {
     file: string,
     args: string[],
     options: { env?: NodeJS.ProcessEnv },
-    cb: unknown,
+    cb: (error: Error | null, stdout: Buffer, stderr: Buffer) => void,
   ) => {
     gitCalls.push({ env: options?.env });
+    if (fakeLsRemote.output !== null && args.includes("ls-remote")) {
+      cb(null, Buffer.from(fakeLsRemote.output), Buffer.from(""));
+      return undefined;
+    }
     return (original.execFile as (...a: unknown[]) => unknown)(file, args, options, cb);
   }) as unknown as typeof original.execFile;
   (wrapped as unknown as Record<symbol, unknown>)[util.promisify.custom] = (
@@ -112,6 +118,20 @@ describe("CatalogStore", () => {
       kind: "config",
       message: expect.stringContaining("cannot fetch catalog"),
     });
+  });
+
+  it("rejects a resolved ref that is not a full commit SHA", async () => {
+    const { catalog, cacheDir, make } = await setup();
+    fakeLsRemote.output = "../../escape\trefs/tags/v1\n";
+    try {
+      await expect(make().fetch(fileSource(catalog.dir, "v1"))).rejects.toMatchObject({
+        kind: "config",
+        message: expect.stringMatching(/^cannot fetch catalog .*: v1 resolved to ..\/..\/escape/),
+      });
+    } finally {
+      fakeLsRemote.output = null;
+    }
+    expect(await readdir(join(cacheDir, "catalogs")).catch(() => [])).toEqual([]);
   });
 
   it("refuses to resolve a non-SHA ref offline", async () => {

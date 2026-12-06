@@ -40,6 +40,27 @@ export function isMarker(value: JsonValue | undefined): boolean {
   return isUnresolvedMarker(value) || isInvalidMarker(value);
 }
 
+/**
+ * The first marker in `value` at any depth, or undefined if it holds none. Search stops below
+ * `maxDepth`; deeper values are left to the comparison, which rejects them as too complex.
+ */
+export function findMarker(value: JsonValue, maxDepth = 64): JsonValue | undefined {
+  if (isMarker(value)) {
+    return value;
+  }
+  if (maxDepth === 0) {
+    return undefined;
+  }
+  const children = Array.isArray(value) ? value : isRecord(value) ? Object.values(value) : [];
+  for (const child of children) {
+    const found = findMarker(child, maxDepth - 1);
+    if (found !== undefined) {
+      return found;
+    }
+  }
+  return undefined;
+}
+
 export function shapeOf(value: JsonValue): Shape {
   if (value === null) {
     return "null";

@@ -1,6 +1,6 @@
 import { RE2JS } from "re2js";
 import { type JsonValue, sameJson } from "../json.js";
-import { isMarker, markerExplanation } from "../markers.js";
+import { findMarker, isMarker, markerExplanation } from "../markers.js";
 
 export type Reason = "pass" | "fail" | "undetermined";
 
@@ -175,6 +175,10 @@ const equals: Evaluator = (assertion, ctx) => {
   if (!found.found) {
     return found.outcome;
   }
+  const marker = findMarker(found.value);
+  if (marker !== undefined) {
+    return unreadable(marker);
+  }
   const path = label(assertion);
   try {
     return sameJson(found.value, assertion.expected as JsonValue)
@@ -215,14 +219,34 @@ function listOf(assertion: Assertion, ctx: Context): { list: JsonValue[] } | Ass
   return { list: found.value };
 }
 
-function elementKeyOf(element: JsonValue, index: number): string {
+/** An element's identity: its `$key`, or the value of a string element. */
+function identityOf(element: JsonValue): string | undefined {
+  if (typeof element === "string") {
+    return element;
+  }
   if (typeof element === "object" && element !== null && !Array.isArray(element)) {
     const key = element.$key;
     if (typeof key === "string") {
       return key;
     }
   }
-  return `#${index}`;
+  return undefined;
+}
+
+/**
+ * The key of each element: its identity, else `#<index>`. A repeated identity keeps the first;
+ * later ones get `#<index>` appended, as in the observations.
+ */
+function elementKeys(list: JsonValue[]): string[] {
+  const seen = new Set<string>();
+  return list.map((element, index) => {
+    let key = identityOf(element) ?? `#${index}`;
+    if (seen.has(key)) {
+      key = `${key}#${index}`;
+    }
+    seen.add(key);
+    return key;
+  });
 }
 
 function elementPointerOf(element: JsonValue): string | null {
@@ -235,8 +259,7 @@ function elementPointerOf(element: JsonValue): string | null {
   return null;
 }
 
-function elementFailures(element: JsonValue, index: number, outcome: AssertionOutcome): Failure[] {
-  const key = elementKeyOf(element, index);
+function elementFailures(key: string, element: JsonValue, outcome: AssertionOutcome): Failure[] {
   const pointer = elementPointerOf(element);
   const own = outcome.failures.filter((failure) => failure.elementKey === null);
   const merged: Failure[] =
@@ -276,8 +299,11 @@ const every: Evaluator = (assertion, ctx, depth) => {
   }
   const children = assertion.assertions as unknown[];
   const outcomes = subject.list.map((element) => evaluateElement(children, element, ctx, depth));
+  const keys = elementKeys(subject.list);
   const failures = outcomes.flatMap((outcome, i) =>
-    outcome.reason === "fail" ? elementFailures(subject.list[i] as JsonValue, i, outcome) : [],
+    outcome.reason === "fail"
+      ? elementFailures(keys[i] as string, subject.list[i] as JsonValue, outcome)
+      : [],
   );
   if (failures.length > 0) {
     return {
@@ -343,6 +369,10 @@ const isIn: Evaluator = (assertion, ctx) => {
   const found = lookup(assertion, ctx, (path) => undetermined(`compared field ${path} is missing`));
   if (!found.found) {
     return found.outcome;
+  }
+  const marker = findMarker(found.value);
+  if (marker !== undefined) {
+    return unreadable(marker);
   }
   const path = label(assertion);
   const current = found.value;

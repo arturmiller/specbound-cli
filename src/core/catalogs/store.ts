@@ -107,17 +107,27 @@ export class CatalogStore {
       if (sha && name) found.set(name, sha);
     }
     const tag = found.get(`refs/tags/${ref}^{}`) ?? found.get(`refs/tags/${ref}`);
-    if (tag !== undefined) {
-      return { commit: tag, kind: "tag" };
-    }
     const branch = found.get(`refs/heads/${ref}`);
-    if (branch !== undefined) {
-      return { commit: branch, kind: "branch" };
+    const resolved =
+      tag !== undefined
+        ? { commit: tag, kind: "tag" as const }
+        : branch !== undefined
+          ? { commit: branch, kind: "branch" as const }
+          : undefined;
+    if (resolved === undefined) {
+      throw new SpecboundError(
+        "config",
+        `cannot fetch catalog ${source.display}: ref not found: ${ref}`,
+      );
     }
-    throw new SpecboundError(
-      "config",
-      `cannot fetch catalog ${source.display}: ref not found: ${ref}`,
-    );
+    // The commit becomes part of a cache path; take nothing but a full SHA from the remote.
+    if (!isFullSha(resolved.commit)) {
+      throw new SpecboundError(
+        "config",
+        `cannot fetch catalog ${source.display}: ${ref} resolved to ${resolved.commit}, which is not a commit SHA`,
+      );
+    }
+    return resolved;
   }
 
   private fetchError(source: CatalogSource, error: unknown): SpecboundError {

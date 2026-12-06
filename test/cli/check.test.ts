@@ -361,6 +361,39 @@ describe("specbound check", () => {
     );
   });
 
+  it("no specs found still shows what discovery noticed", async () => {
+    const repo = await basicRepo();
+    await repo.commit({
+      [SPEC]: null,
+      "api/common.yaml": null,
+      "api/swagger.json": '{"swagger":"2.0"}',
+    });
+    const io = memoryIO({ cwd: repo.dir, env: await testEnv() });
+    expect(await main(["check"], io)).toBe(2);
+    expect(io.err()).toMatch(
+      /^info: api\/swagger\.json: Swagger 2\.0 is not supported yet; api\/swagger\.json was skipped\nerror: no specs found\n/,
+    );
+  });
+
+  it("a catalog adopted twice is a configuration error", async () => {
+    const repo = await basicRepo();
+    const twice = memoryIO({ cwd: repo.dir, env: await testEnv() });
+    const source = "path:./catalogs/basic";
+    expect(await main(["check", "--catalog", source, "--catalog", source], twice)).toBe(2);
+    expect(twice.err()).toBe("error: catalog org.example.rest-basics is adopted twice\n");
+
+    const copy = Object.entries(catalogFiles()).map(([path, text]) => [
+      path.replace("catalogs/basic/", "catalogs/copy/"),
+      text,
+    ]);
+    await repo.commit(Object.fromEntries(copy));
+    const sameId = memoryIO({ cwd: repo.dir, env: await testEnv() });
+    expect(
+      await main(["check", "--catalog", source, "--catalog", "path:./catalogs/copy"], sameId),
+    ).toBe(2);
+    expect(sameId.err()).toBe("error: catalog org.example.rest-basics is adopted twice\n");
+  });
+
   it("warns about path: catalogs in CI", async () => {
     const repo = await basicRepo();
     const ci = memoryIO({ cwd: repo.dir, env: await testEnv({ CI: "true" }) });

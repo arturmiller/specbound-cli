@@ -32,6 +32,7 @@ export async function createRepo(files: Record<string, string>): Promise<TestRep
   await git(dir, ["config", "user.name", "Test"]);
   await git(dir, ["config", "user.email", "test@example.com"]);
   await git(dir, ["config", "commit.gpgsign", "false"]);
+  await git(dir, ["config", "tag.gpgSign", "false"]);
   await git(dir, ["config", "core.autocrlf", "false"]);
 
   async function apply(changes: Record<string, string | null>): Promise<void> {

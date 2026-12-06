@@ -80,6 +80,7 @@ describe("assess", () => {
       specs: null,
     });
     expect(a.specs[0]?.operations).toBe(2000);
+    expect(a.findings.length).toBeGreaterThan(0);
     expect(performance.now() - started).toBeLessThan(20_000);
   }, 30_000);
 });

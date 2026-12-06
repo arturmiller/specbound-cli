@@ -27,6 +27,14 @@ describe("discoverSpecs", () => {
     );
   });
 
+  it("an unquoted swagger: 2.0 is Swagger 2.0 too", async () => {
+    const d = await discoverSpecs(snap({ "swagger.yaml": "swagger: 2.0\n" }), null);
+    expect(d.unassessable).toEqual([]);
+    expect(d.notices.map((n) => n.message)).toEqual([
+      "Swagger 2.0 is not supported yet; swagger.yaml was skipped",
+    ]);
+  });
+
   it("configured specs that do not exist are reported as missing", async () => {
     expect((await discoverSpecs(snap({}), ["api/openapi.yaml"])).missing).toEqual([
       "api/openapi.yaml",

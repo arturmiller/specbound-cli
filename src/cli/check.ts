@@ -21,10 +21,10 @@ import {
   type UndeterminedPolicy,
 } from "../core/index.js";
 import { CONFIG_FILE, TOOL_NAME } from "../names.js";
-import { type ColorMode, useColor } from "./color.js";
+import { type ColorMode, colors, useColor } from "./color.js";
 import type { CliIO } from "./main.js";
 import { escapeControl } from "./render/escape.js";
-import { renderText } from "./render/text.js";
+import { noticeLine, renderText } from "./render/text.js";
 import { packageVersion } from "./version.js";
 
 export interface CheckOptions {
@@ -135,9 +135,14 @@ async function loadCatalogs(
         `warning: ${escapeControl(from.ref)} is a ${from.kind}; resolved to ${fetched.commit.slice(0, 7)}. Pin the SHA for reproducible results.\n`,
       );
     }
-    catalogs.push(
-      await loadCatalog(fetched.snapshot, { source: source.display, commit: fetched.commit }),
-    );
+    const catalog = await loadCatalog(fetched.snapshot, {
+      source: source.display,
+      commit: fetched.commit,
+    });
+    if (catalogs.some((adopted) => adopted.id === catalog.id)) {
+      throw new SpecboundError("config", `catalog ${catalog.id} is adopted twice`);
+    }
+    catalogs.push(catalog);
   }
   return catalogs;
 }
@@ -175,6 +180,8 @@ export async function runCheck(options: CheckOptions, io: CliIO): Promise<number
     throw new SpecboundError("config", `configured spec ${missing} does not exist`);
   }
   if (assessment.specs.length === 0 && assessment.unassessable.length === 0) {
+    // Discovery may say why it found nothing, such as a skipped Swagger 2.0 file.
+    for (const notice of assessment.notices) io.stderr(`${noticeLine(notice, colors(false))}\n`);
     throw new SpecboundError(
       "config",
       "no specs found",
