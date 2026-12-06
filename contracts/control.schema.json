@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:specbound:contracts:v1alpha2:control",
+  "title": "Control v1alpha2",
+  "type": "object",
+  "properties": {
+    "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$" },
+    "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "rationale": { "type": "string", "maxLength": 2000 },
+    "remediation": { "type": "string", "maxLength": 2000 },
+    "docsUrl": { "type": "string", "pattern": "^https://\\S+$" },
+    "severity": { "enum": ["error", "warning"], "default": "error" },
+    "appliesTo": {
+      "type": "object",
+      "properties": {
+        "kind": { "type": "string", "minLength": 1, "pattern": "\\S" },
+        "labels": { "type": "object", "additionalProperties": { "type": "string" } }
+      },
+      "required": ["kind"],
+      "additionalProperties": false
+    },
+    "capability": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*(?:\\.[a-z][a-z0-9-]*)+/v[1-9][0-9]*$"
+    },
+    "assertions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": { "operator": { "type": "string", "minLength": 1, "pattern": "\\S" } },
+        "required": ["operator"]
+      }
+    }
+  },
+  "required": ["id", "title", "appliesTo", "capability", "assertions"],
+  "additionalProperties": false
+}

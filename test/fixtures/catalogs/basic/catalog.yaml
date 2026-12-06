@@ -1,0 +1,15 @@
+apiVersion: specbound.example/v1alpha2
+kind: Catalog
+metadata:
+  id: org.example.rest-basics
+  version: 1.0.0
+  name: REST basics
+controls:
+  - controls/DOC-001.yaml
+  - controls/OP-001.yaml
+  - controls/OP-002.yaml
+  - controls/SEC-001.yaml
+requiresCapabilities:
+  - openapi.document/v1
+  - openapi.operation/v1
+  - openapi.schema/v1

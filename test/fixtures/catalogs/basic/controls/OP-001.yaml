@@ -1,0 +1,9 @@
+id: OP-001
+title: Every operation has an operationId
+remediation: Add an operationId.
+appliesTo:
+  kind: api.operation
+capability: openapi.operation/v1
+assertions:
+  - operator: exists
+    path: operationId

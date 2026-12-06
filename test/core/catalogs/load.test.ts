@@ -1,0 +1,138 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { loadCatalog } from "../../../src/core/catalogs/load.js";
+import { CONTRACTS_DIR, validateContract } from "../../../src/core/contracts/validate.js";
+import { SpecboundError } from "../../../src/core/errors.js";
+import { CATALOG_API_VERSION, TOOL_NAME } from "../../../src/names.js";
+import { editedFixture, fixtureSnapshot } from "../../helpers/fixtures.js";
+
+const from = { source: "path:./catalogs/basic", commit: null };
+
+describe("loadCatalog", () => {
+  it("valid manifest loads referenced controls and capabilities", async () => {
+    const catalog = await loadCatalog(fixtureSnapshot("catalogs/basic"), from);
+    expect(catalog.id).toBe("org.example.rest-basics");
+    expect(catalog.version).toBe("1.0.0");
+    expect(catalog.source).toBe("path:./catalogs/basic");
+    expect(catalog.capabilities).toEqual([
+      "openapi.document/v1",
+      "openapi.operation/v1",
+      "openapi.schema/v1",
+    ]);
+    expect(catalog.controls.map((c) => c.id)).toEqual(["DOC-001", "OP-001", "OP-002", "SEC-001"]);
+    expect(catalog.controls[0]?.severity).toBe("warning");
+    expect(catalog.controls[1]?.severity).toBe("error");
+    expect(catalog.controls[1]?.appliesTo).toEqual({ kind: "api.operation", labels: {} });
+  });
+
+  it("appliesTo labels must be strings", async () => {
+    const withLabels = (labels: string) => ({
+      "controls/OP-001.yaml": (s: string) =>
+        s.replace("kind: api.operation", `kind: api.operation\n  labels:\n    method: ${labels}`),
+    });
+    const ok = await loadCatalog(editedFixture("catalogs/basic", withLabels("get")), from);
+    expect(ok.controls[1]?.appliesTo.labels).toEqual({ method: "get" });
+    await expect(
+      loadCatalog(editedFixture("catalogs/basic", withLabels("12")), from),
+    ).rejects.toMatchObject({ kind: "config" });
+  });
+
+  it.each([
+    ["unknown apiVersion", { "catalog.yaml": (s: string) => s.replace("v1alpha2", "v9") }],
+    [
+      "control without title",
+      { "controls/OP-001.yaml": (s: string) => s.replace(/^title:.*$/m, "") },
+    ],
+    [
+      "invalid capability id",
+      { "controls/OP-001.yaml": (s: string) => s.replace("openapi.operation/v1", "Bad") },
+    ],
+    [
+      "undeclared capability",
+      {
+        "controls/OP-001.yaml": (s: string) =>
+          s.replace("openapi.operation/v1", "openapi.other/v1"),
+      },
+    ],
+    [
+      "duplicate control id",
+      { "controls/OP-002.yaml": (s: string) => s.replace("id: OP-002", "id: OP-001") },
+    ],
+    ["yaml alias", { "controls/OP-001.yaml": (s: string) => `${s}\nx: &a 1\ny: *a\n` }],
+  ])("rejects %s", async (_name, edits) => {
+    await expect(
+      loadCatalog(editedFixture("catalogs/basic", edits), { source: "s", commit: null }),
+    ).rejects.toMatchObject({ kind: "config" });
+  });
+
+  it.each([
+    ["a missing control file", "controls/missing.yaml"],
+    ["a path outside controls/", "../x.yaml"],
+    ["a non-yaml control path", "controls/DOC-001.txt"],
+    ["a path with dot segments", "controls/../catalog.yaml"],
+  ])("rejects %s", async (_name, path) => {
+    const edits = { "catalog.yaml": (s: string) => s.replace("controls/DOC-001.yaml", path) };
+    await expect(loadCatalog(editedFixture("catalogs/basic", edits), from)).rejects.toMatchObject({
+      kind: "config",
+      message: expect.stringContaining("invalid catalog path:./catalogs/basic"),
+    });
+  });
+
+  it("names the file of a catalog that cannot be read, once", async () => {
+    const edits = { "controls/OP-001.yaml": (s: string) => `${s}\nx: &a 1\n` };
+    await expect(loadCatalog(editedFixture("catalogs/basic", edits), from)).rejects.toMatchObject({
+      message:
+        "invalid catalog path:./catalogs/basic: controls/OP-001.yaml: YAML anchors are not allowed",
+    });
+  });
+
+  it("rejects a snapshot without catalog.yaml", async () => {
+    const empty = { id: "x", paths: () => [], read: async () => undefined };
+    await expect(loadCatalog(empty, from)).rejects.toMatchObject({ kind: "config" });
+  });
+
+  it("lets unexpected errors escape instead of reporting an invalid catalog", async () => {
+    const failure = new Error("disk failure");
+    const broken = { id: "x", paths: () => [], read: () => Promise.reject(failure) };
+    const error = await loadCatalog(broken, from).catch((e: unknown) => e);
+    expect(error).toBe(failure);
+    expect(error).not.toBeInstanceOf(SpecboundError);
+  });
+
+  it("keeps unknown operators so they can evaluate to undetermined", async () => {
+    const edits = {
+      "controls/OP-001.yaml": (s: string) => s.replace("operator: exists", "operator: futureOp"),
+    };
+    const catalog = await loadCatalog(editedFixture("catalogs/basic", edits), from);
+    expect(catalog.controls[1]?.assertions).toEqual([
+      { operator: "futureOp", path: "operationId" },
+    ]);
+  });
+});
+
+describe("validateContract", () => {
+  it("finds the schemas in the package root contracts directory", () => {
+    // src/core/contracts and dist/core/contracts are both three levels below
+    // the package root, so the same relative path works for vitest and the built CLI.
+    expect(existsSync(CONTRACTS_DIR)).toBe(true);
+    expect(readdirSync(CONTRACTS_DIR)).toEqual(
+      expect.arrayContaining(["catalog.schema.json", "control.schema.json"]),
+    );
+    expect(join(CONTRACTS_DIR, "..", "package.json")).toSatisfy(existsSync);
+  });
+
+  it("reports paths and messages", () => {
+    const errors = validateContract("control", { id: "A" });
+    expect(errors).toContain("/ must have required property 'title'");
+  });
+
+  it("the shipped schema files agree with src/names.ts", () => {
+    const schema = (name: string) =>
+      JSON.parse(readFileSync(join(CONTRACTS_DIR, `${name}.schema.json`), "utf8"));
+    expect(schema("catalog").properties.apiVersion).toEqual({ const: CATALOG_API_VERSION });
+    for (const name of ["catalog", "control", "config"]) {
+      expect(schema(name).$id).toMatch(new RegExp(`^urn:${TOOL_NAME}:contracts:`));
+    }
+  });
+});

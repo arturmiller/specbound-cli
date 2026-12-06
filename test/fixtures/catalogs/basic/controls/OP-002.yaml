@@ -1,0 +1,12 @@
+id: OP-002
+title: Every parameter has a description
+remediation: Describe every parameter.
+appliesTo:
+  kind: api.operation
+capability: openapi.operation/v1
+assertions:
+  - operator: every
+    path: parameters
+    assertions:
+      - operator: exists
+        path: description

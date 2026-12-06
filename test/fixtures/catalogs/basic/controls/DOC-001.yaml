@@ -1,0 +1,10 @@
+id: DOC-001
+title: The API declares a license
+severity: warning
+remediation: Add info.license.
+appliesTo:
+  kind: api.document
+capability: openapi.document/v1
+assertions:
+  - operator: exists
+    path: info.license

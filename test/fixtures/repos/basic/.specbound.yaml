@@ -1,0 +1,3 @@
+version: 1
+profile:
+  - catalog: path:./catalogs/basic

@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:specbound:contracts:v1:config",
+  "title": "Configuration v1",
+  "type": "object",
+  "properties": {
+    "version": { "const": 1 },
+    "profile": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": { "catalog": { "type": "string", "minLength": 1 } },
+        "required": ["catalog"],
+        "additionalProperties": false
+      }
+    },
+    "specs": { "type": "array", "uniqueItems": true, "items": { "type": "string" } },
+    "undetermined": { "enum": ["warn", "fail"] },
+    "comment": { "type": "boolean" }
+  },
+  "required": ["version", "profile"],
+  "additionalProperties": false
+}
