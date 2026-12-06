@@ -415,6 +415,36 @@ describe("specbound check", () => {
     expect(plain.out()).not.toContain("justification:");
   });
 
+  it("repository text cannot start a GitHub workflow command line", async () => {
+    const repo = await basicRepo();
+    const justification = Array(20).fill("::error::x").join(" ");
+    await repo.commit({
+      [SPEC]: basicSpec().replace(
+        "Public health check, intentionally unauthenticated",
+        `"${justification} ##[warning]y"`,
+      ),
+    });
+    const io = memoryIO({ cwd: repo.dir, env: await testEnv() });
+    await main(["check", "-v"], io);
+    // Mid-line text stays as it is; wrapped continuation lines start with a justification word.
+    expect(io.out()).toMatch(/^ {4}justification: ::error::x/m);
+    expect(io.out()).toMatch(/^ +\\u003a:error::x/m);
+    expect(io.out()).not.toMatch(/^\s*::/m);
+    expect(io.out()).toContain("\\u0023#[warning]y");
+    expect(io.out()).not.toContain("##[");
+  });
+
+  it("errors cannot start a GitHub workflow command line either", async () => {
+    const repo = await basicRepo();
+    await repo.commit({
+      ".specbound.yaml":
+        'version: 1\nprofile:\n  - catalog: path:./catalogs/basic\nspecs:\n  - "##[error]x"\n',
+    });
+    const io = memoryIO({ cwd: repo.dir, env: await testEnv() });
+    expect(await main(["check"], io)).toBe(2);
+    expect(io.err()).toBe("error: configured spec \\u0023#[error]x does not exist\n");
+  });
+
   it("long remediations wrap at the report width", async () => {
     const repo = await basicRepo();
     const withoutDeviation = basicSpec().replace(/^ {6}x-specbound:\n(?: {8}.*\n)+/m, "");
