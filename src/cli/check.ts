@@ -190,7 +190,7 @@ export async function runCheck(options: CheckOptions, io: CliIO): Promise<number
   }
 
   const undetermined = options.undetermined ?? config?.undetermined ?? "warn";
-  const decision = decideGate(assessment, options.gate, undetermined);
+  const decision = decideGate({ head: assessment, comparison: null }, options.gate, undetermined);
   io.stdout(
     renderText({
       assessment,
