@@ -183,6 +183,47 @@ describe("renderMarkdown", () => {
       expect(line).not.toMatch(/^#{1,6} (?!Accepted|Removed)/);
   });
 
+  it("lists every notice last, escaped", () => {
+    const head = assessment("working-tree", {
+      findings: [finding("OP-001")],
+      notices: [
+        {
+          level: "info",
+          message:
+            "document-level deviation for SEC-001 applies to all subjects in api/openapi.yaml",
+          path: "api/openapi.yaml",
+          line: 7,
+        },
+        {
+          level: "warning",
+          message: "deviation for OP-9 ignored: a justification is required <b>@team</b>",
+          path: "api/my_spec.yaml",
+        },
+        { level: "info", message: "a *plain* note" },
+      ],
+    });
+    for (const base of [null, assessment(BASE_SHA, {})]) {
+      const out = renderMarkdown(buildReport(run(head, base)));
+      const section = out.slice(out.indexOf("### Notices (3)"));
+      expect(out.indexOf("### Notices (3)"), out).toBeGreaterThan(out.indexOf("OP\\-001"));
+      expect(section).toBe(
+        [
+          "### Notices (3)",
+          "",
+          "- info: api/openapi\\.yaml:7: document\\-level deviation for SEC\\-001 applies to all subjects in api/openapi\\.yaml",
+          "- warning: api/my\\_spec\\.yaml: deviation for OP\\-9 ignored: a justification is required &lt;b&gt;@⁠team&lt;/b&gt;",
+          "- info: a \\*plain\\* note",
+          "",
+        ].join("\n"),
+      );
+    }
+  });
+
+  it("has no notices section without notices", () => {
+    const out = renderMarkdown(buildReport(run(headA, baseA)));
+    expect(out).not.toContain("### Notices");
+  });
+
   it("No new violations heading when comparing without any", () => {
     const head = assessment("working-tree", {});
     const out = renderMarkdown(buildReport(run(head, assessment(BASE_SHA, {}))));

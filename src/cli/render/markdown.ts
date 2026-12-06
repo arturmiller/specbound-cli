@@ -1,4 +1,4 @@
-import type { Report, ReportFinding, ReportProblem } from "../../core/index.js";
+import type { Notice, Report, ReportFinding, ReportProblem } from "../../core/index.js";
 import { CONFIG_FILE, TOOL_NAME } from "../../names.js";
 
 const WORD_JOINER = "\u2060";
@@ -56,6 +56,16 @@ function acceptedItem(finding: ReportFinding): string {
 function problemItem(problem: ReportProblem): string {
   const where = problem.pointer === "" ? problem.path : `${problem.path}#${problem.pointer}`;
   return `- ${e(where)}: ${e(problem.explanation)}`;
+}
+
+/** One notice as a list item, like the text report's notice line. */
+function noticeItem(notice: Notice): string {
+  let where = "";
+  if (notice.path !== undefined) {
+    where =
+      notice.line === undefined ? `${e(notice.path)}: ` : `${e(notice.path)}:${notice.line}: `;
+  }
+  return `- ${notice.level}: ${where}${e(notice.message)}`;
 }
 
 function section(title: string, items: string[]): string[] {
@@ -152,6 +162,11 @@ export function renderMarkdown(report: Report): string {
   if (report.adoption) {
     paragraphs.push(`The base has no \`${CONFIG_FILE}\` yet; the head configuration is used.`);
   }
-  paragraphs.push(...catalogsLine(report), ...blocks);
+  // Notices come last: document-level deviations and ignored deviations must not go unseen.
+  paragraphs.push(
+    ...catalogsLine(report),
+    ...blocks,
+    ...section("Notices", report.notices.map(noticeItem)),
+  );
   return `${paragraphs.join("\n\n")}\n`;
 }
