@@ -16,6 +16,7 @@ import {
   unexpected,
   uniqueKeys,
   withDefault,
+  withoutExtensions,
 } from "./shared.js";
 
 export interface OperationInput {
@@ -132,7 +133,7 @@ function requestBody(value: JsonValue, location: Location): JsonValue {
 }
 
 function responses(value: JsonValue | undefined, location: Location): JsonValue {
-  return listFromMap(value, location, (status, item, at) =>
+  return listFromMap(withoutExtensions(value), location, (status, item, at) =>
     element(`response:${status}`, at, item, (response) => ({
       status,
       ...pick(response, ["description"]),

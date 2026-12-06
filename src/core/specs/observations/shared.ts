@@ -79,6 +79,17 @@ export function extensionsOf(source: JsonObject): JsonObject {
 }
 
 /**
+ * A spec map that may be extended (the Paths and Responses objects) without its `x-*` keys, which
+ * are not entries of the map. Anything that is not such a map is returned as it is.
+ */
+export function withoutExtensions<T extends JsonValue | undefined>(value: T): T {
+  if (!isObject(value) || isMarker(value)) {
+    return value;
+  }
+  return Object.fromEntries(Object.entries(value).filter(([key]) => !key.startsWith("x-"))) as T;
+}
+
+/**
  * A list element: its identity and pointer, then its fields. A marker stays a marker, and a value
  * that is not a map becomes an invalid marker, so assertions on the element are undetermined.
  */

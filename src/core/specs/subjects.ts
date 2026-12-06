@@ -6,7 +6,13 @@ import type { SpecFile, SpecProblem } from "./discover.js";
 import { buildDocumentObservation } from "./observations/document.js";
 import { buildOperationObservation } from "./observations/operation.js";
 import { buildSchemaObservation } from "./observations/schema.js";
-import { asObject, isObject, type JsonObject, Location } from "./observations/shared.js";
+import {
+  asObject,
+  isObject,
+  type JsonObject,
+  Location,
+  withoutExtensions,
+} from "./observations/shared.js";
 import type { RefResolver } from "./refs.js";
 import { documentSelector, operationSelector, schemaSelector } from "./selector.js";
 
@@ -161,7 +167,8 @@ function operationsOf(
 async function addOperations(context: Context): Promise<void> {
   const { spec, root, rootLocation } = context;
   const pathsLocation = rootLocation.child("paths");
-  for (const [path, raw] of entriesOf(context, root.paths, "/paths", "paths")) {
+  const paths = withoutExtensions(root.paths);
+  for (const [path, raw] of entriesOf(context, paths, "/paths", "paths")) {
     const pointer = joinPointer("paths", path);
     const location = pathsLocation.child(path);
     // A path item behind a $ref is resolved as a whole; otherwise each part is resolved on its own.

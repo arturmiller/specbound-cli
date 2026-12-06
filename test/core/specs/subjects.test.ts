@@ -728,4 +728,25 @@ describe("buildSubjects", () => {
       },
     ]);
   });
+
+  it("x- extension keys of the paths and responses maps are not path items or responses", async () => {
+    const result = await buildFrom({
+      "o.openapi.yaml": [
+        "openapi: 3.1.0",
+        "info: {title: t, version: '1'}",
+        "paths:",
+        "  x-internal: true",
+        "  /a:",
+        "    get:",
+        "      responses:",
+        "        '200': {description: OK}",
+        "        x-codegen: {name: ok}",
+        "",
+      ].join("\n"),
+    });
+    expect(result.unassessable).toEqual([]);
+    expect(result.subjects.map((s) => s.selector)).toEqual(["doc:o.openapi.yaml", "GET /a"]);
+    const responses = observationOf("GET /a", "openapi.operation/v1", result).responses;
+    expect(responses.map((r: { $key: string }) => r.$key)).toEqual(["response:200"]);
+  });
 });
