@@ -618,6 +618,58 @@ describe("comparison", () => {
     return repo;
   });
 
+  // The base configures api/openapi.yaml; the head renames it to api/v2.yaml.
+  const renamed = sharedRepo(() =>
+    featureRepo(
+      {
+        [SPEC]: null,
+        "api/v2.yaml": basicSpec(),
+        ".specbound.yaml": `${basicConfig()}specs:\n  - api/v2.yaml\n`,
+      },
+      {
+        ...fixtureFiles("repos/basic"),
+        ".specbound.yaml": `${basicConfig()}specs:\n  - ${SPEC}\n`,
+      },
+    ),
+  );
+  // Discovery mode: the head deletes the only spec.
+  const deleted = sharedRepo(() => featureRepo({ [SPEC]: null }));
+  // The base configures a spec that exists in neither revision.
+  const neverThere = sharedRepo(() =>
+    featureRepo(
+      { [SPEC]: adminSpec() },
+      {
+        ...fixtureFiles("repos/basic"),
+        ".specbound.yaml": `${basicConfig()}specs:\n  - api/missing.yaml\n`,
+      },
+    ),
+  );
+
+  it("a configured spec deleted at the head is a removal", async () => {
+    const io = memoryIO({ cwd: renamed().dir, env: await testEnv() });
+    expect(await main(["check", "--base", "main"], io)).toBe(0);
+    expect(io.out()).toMatch(/^removed\n {2}doc:api\/openapi\.yaml +api\/openapi\.yaml:1$/m);
+    expect(io.out()).toContain("· 1 removed ·");
+    expect(lastLine(io.out())).toBe("ok: nothing blocks");
+    expect(io.err()).toBe("");
+  });
+
+  it("deleting the only discovered spec is a removal", async () => {
+    const io = memoryIO({ cwd: deleted().dir, env: await testEnv() });
+    expect(await main(["check", "--base", "main", "--json", "-"], io)).toBe(0);
+    const report = JSON.parse(io.out());
+    expect(report.specs).toEqual([]);
+    expect(report.removals.map((r: { kind: string; spec: string }) => [r.kind, r.spec])).toEqual([
+      ["api.document", SPEC],
+    ]);
+  });
+
+  it("a configured spec missing at the base and the head is a configuration error", async () => {
+    const io = memoryIO({ cwd: neverThere().dir, env: await testEnv() });
+    expect(await main(["check", "--base", "main"], io)).toBe(2);
+    expect(io.err()).toBe("error: configured spec api/missing.yaml does not exist\n");
+  });
+
   it("--base blocks only what the change introduces", async () => {
     const io = memoryIO({ cwd: admin().dir, env: await testEnv() });
     expect(await main(["check", "--base", "main"], io)).toBe(1);

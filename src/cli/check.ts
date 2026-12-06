@@ -212,13 +212,23 @@ async function resolveBase(
   return null;
 }
 
-/** Plan 1's checks of the configured and discovered specs, for the head only. */
-function checkHeadSpecs(assessment: Assessment, io: CliIO): void {
-  const missing = assessment.missingSpecs[0];
+function assessesNothing(assessment: Assessment): boolean {
+  return assessment.specs.length === 0 && assessment.unassessable.length === 0;
+}
+
+/**
+ * Plan 1's checks of the configured and discovered specs at the head. When comparing, a spec the
+ * base has and the head lacks is a removal, which the comparison reports, so only what is missing
+ * in both revisions is an error.
+ */
+function checkHeadSpecs(assessment: Assessment, base: Assessment | null, io: CliIO): void {
+  const missing = assessment.missingSpecs.find(
+    (path) => base === null || base.missingSpecs.includes(path),
+  );
   if (missing !== undefined) {
     throw new SpecboundError("config", `configured spec ${missing} does not exist`);
   }
-  if (assessment.specs.length === 0 && assessment.unassessable.length === 0) {
+  if (assessesNothing(assessment) && (base === null || assessesNothing(base))) {
     // Discovery may say why it found nothing, such as a skipped Swagger 2.0 file.
     for (const notice of assessment.notices) io.stderr(`${noticeLine(notice, colors(false))}\n`);
     throw new SpecboundError(
@@ -273,7 +283,7 @@ export async function runCheck(options: CheckOptions, io: CliIO): Promise<number
     assess({ snapshot: headSnapshot, catalogs, specs }),
     baseSnapshot === null ? null : assess({ snapshot: baseSnapshot, catalogs, specs }),
   ]);
-  checkHeadSpecs(headAssessment, io);
+  checkHeadSpecs(headAssessment, baseAssessment, io);
 
   const comparison = baseAssessment === null ? null : compare(baseAssessment, headAssessment);
   const gate = configuration.adoption ? "none" : (options.gate ?? (comparing ? "new" : "all"));
