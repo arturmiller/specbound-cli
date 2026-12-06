@@ -212,7 +212,7 @@
             {
               "type": "object",
               "properties": {
-                "key": { "type": "string", "minLength": 1 },
+                "key": { "type": "string" },
                 "pointer": { "anyOf": [{ "type": "null" }, { "type": "string" }] }
               },
               "required": ["key", "pointer"],

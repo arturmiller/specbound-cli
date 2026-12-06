@@ -326,6 +326,68 @@ describe("buildReport", () => {
     expect(report.findings[0]?.blocking).toBe(false);
   });
 
+  it("validates with an element whose key is the empty string", async () => {
+    // String-list elements are keyed by their value, so `tags: [""]` yields element key "".
+    const catalogFiles = fixtureFiles("catalogs/basic");
+    catalogFiles["catalog.yaml"] = (catalogFiles["catalog.yaml"] ?? "").replace(
+      "  - controls/SEC-001.yaml\n",
+      "  - controls/SEC-001.yaml\n  - controls/TAG-001.yaml\n",
+    );
+    catalogFiles["controls/TAG-001.yaml"] = [
+      "id: TAG-001",
+      "title: Tags are lower-case words",
+      "appliesTo:",
+      "  kind: api.operation",
+      "capability: openapi.operation/v1",
+      "assertions:",
+      "  - operator: every",
+      "    path: tags",
+      "    assertions:",
+      "      - operator: matches",
+      '        pattern: "[a-z]+"',
+      "",
+    ].join("\n");
+    const catalog = await loadCatalog(snap(catalogFiles), {
+      source: "path:./catalogs/basic",
+      commit: null,
+    });
+    const baseFiles = fixtureFiles("repos/basic");
+    const headFiles = {
+      ...baseFiles,
+      "api/openapi.yaml": (baseFiles["api/openapi.yaml"] ?? "").replace(
+        "      operationId: listUsers\n",
+        '      operationId: listUsers\n      tags: [""]\n',
+      ),
+    };
+    const base = await assess({
+      snapshot: snap(baseFiles, BASE_SHA),
+      catalogs: [catalog],
+      specs: null,
+    });
+    const head = await assess({
+      snapshot: snap(headFiles, WORKING_TREE),
+      catalogs: [catalog],
+      specs: null,
+    });
+    expect(head.findings.some((f) => f.controlId === "TAG-001" && f.element?.key === "")).toBe(
+      true,
+    );
+
+    const single = buildReport(singleRun(head));
+    expect(validateContract("report", single)).toEqual([]);
+
+    const comparison = compare(base, head);
+    const compared = buildReport({
+      ...singleRun(head),
+      base: { assessment: base, ref: "origin/main", mergeBase: true },
+      comparison,
+      gate: "new",
+      decision: decideGate({ head, comparison }, "new", "warn"),
+    });
+    expect(validateContract("report", compared)).toEqual([]);
+    expect(compared.findings.find((f) => f.controlId === "TAG-001")?.classification).toBe("new");
+  });
+
   it("is deterministic", () => {
     const run = comparisonRun(comparisonBase, comparisonHead);
     expect(JSON.stringify(buildReport(run))).toBe(JSON.stringify(buildReport(run)));
