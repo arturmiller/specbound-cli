@@ -13,50 +13,52 @@ flowchart TD
   start(["Fingerprint at base and/or head"]) --> head{"Head state?"}
 
   head -->|"no finding"| gone{"Why?"}
-  gone -->|"result is PASS or NOT_APPLICABLE"| fixed["fixed"]
+  gone -->|"satisfied, or control no longer applies"| fixed["fixed"]
   gone -->|"spec, operation or schema deleted"| removed["removed"]
   gone -->|"present but not assessable"| loss["coverage-loss"]
 
-  head -->|"waived"| waived["waived"]
+  head -->|"covered by a deviation"| accepted["accepted"]
 
-  head -->|"FAIL"| failImported{"Imported capability<br/>without base evidence?"}
+  head -->|"violation"| failImported{"Imported capability<br/>without base observations?"}
   failImported -->|"yes"| notCompared["not-compared"]
   failImported -->|"no"| failBase{"Base state?"}
-  failBase -->|"FAIL"| existing["existing"]
-  failBase -->|"UNKNOWN"| prevUnknown["previously-unknown"]
-  failBase -->|"absent, PASS or waived"| isNew["new"]
+  failBase -->|"violation"| existing["existing"]
+  failBase -->|"undetermined"| prevUndetermined["previously-undetermined"]
+  failBase -->|"absent, satisfied or accepted"| isNew["new"]
 
-  head -->|"UNKNOWN"| unkBase{"Base state?"}
-  unkBase -->|"UNKNOWN"| existingUnknown["existing"]
-  unkBase -->|"anything else"| newUnknown["new-unknown"]
+  head -->|"undetermined"| undBase{"Base state?"}
+  undBase -->|"undetermined"| existingUndetermined["existing"]
+  undBase -->|"anything else"| newUndetermined["new-undetermined"]
 
   isNew --> sev{"Severity error?"}
   sev -->|"yes"| block1[["blocks with --gate new"]]
   sev -->|"no"| report1["reported only"]
   loss --> block2[["blocks with --gate new"]]
-  newUnknown --> unkPolicy{"Unknown policy fail?"}
-  unkPolicy -->|"yes"| block3[["blocks with --gate new"]]
-  unkPolicy -->|"no"| report2["reported as warning"]
+  newUndetermined --> undPolicy{"Undetermined policy fail?"}
+  undPolicy -->|"yes"| block3[["blocks with --gate new"]]
+  undPolicy -->|"no"| report2["reported as warning"]
   notCompared --> block4[["blocks only with --gate all"]]
 
   classDef blocking fill:#fde2e1,stroke:#c0392b,color:#7b241c
   classDef calm fill:#e8f5e9,stroke:#2e7d32,color:#1b5e20
   classDef warn fill:#fff4e5,stroke:#e67e22,color:#7e5109
   class block1,block2,block3 blocking
-  class fixed,removed,waived,existing,existingUnknown,report1 calm
-  class prevUnknown,report2,notCompared,block4 warn
+  class fixed,removed,accepted,existing,existingUndetermined,report1 calm
+  class prevUndetermined,report2,notCompared,block4 warn
 ```
 
 ## Notes
 
-- **States, not results:** "no finding" at the head covers a `PASS` or
-  `NOT_APPLICABLE` result as well as a subject that no longer exists. The tree
-  tells these apart because only the first is "fixed".
+- **States, not determinations:** "violation" is a finding with reason fail,
+  "undetermined" one with reason undetermined. "No finding" at the head covers
+  a satisfied control, a control that no longer applies and a subject that no
+  longer exists. The tree tells these apart because only the first two are
+  "fixed".
 - **Coverage loss** is decided at spec or path level (for example a spec that
   no longer parses), not per fingerprint. It is drawn here because it is one of
   the outcomes a reviewer sees next to the others.
 - **`--gate all`** (no comparison) blocks every `error` violation regardless
   of classification. **`--gate none`** blocks nothing. **Adoption mode** forces
   `--gate none`.
-- **Waived** applies at the head only: removing a waiver turns the base state
-  "waived" into head `FAIL`, which is `new`.
+- **Accepted** applies at the head only: removing a deviation turns the base
+  state "accepted" into a head violation, which is `new`.

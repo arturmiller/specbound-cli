@@ -9,14 +9,14 @@ terms of [GLOSSARY.md](../../GLOSSARY.md).
 
 ## Principles
 
-1. **Try it without setup:** `npx specbound check --pack <source>` works without
-   a configuration file.
-2. **Same locally as in CI:** the same command line gives the same result
+1. **Try it without setup:** `npx specbound check --catalog <source>` works
+   without a configuration file.
+2. **Same locally as in CI:** the same command line gives the same outcome
    locally and in the Action. The Action only adds paths for file outputs.
 3. **People on stdout, machines in files:** stdout is readable text. JSON,
    SARIF and Markdown go to files through their own options; `-` means stdout.
 4. **Exit codes are the CI interface**, and they are stable.
-5. **Network only for fetching packs.** Everything else works offline.
+5. **Network only for fetching catalogs.** Everything else works offline.
 6. **The CLI is a thin layer over the core library** (see "Foundation for a
    later enterprise UI" in the main design). Every command maps to library
    calls; no domain logic lives in the CLI layer.
@@ -25,13 +25,13 @@ terms of [GLOSSARY.md](../../GLOSSARY.md).
 
 | Command | For | Purpose |
 |---|---|---|
-| `specbound check` | users, CI | Evaluate specs, optionally compared with a base |
+| `specbound check` | users, CI | Assess specs, optionally compared with a base |
 | `specbound init` | users | Create `.specbound.yaml` (and optionally workflows) |
 | `specbound explain` | users | Explain a control |
-| `specbound inspect` | pack authors, debugging | Show subjects, evidence and evaluations |
-| `specbound pack validate` | pack authors | Check a pack |
-| `specbound pack test` | pack authors | Run a pack's tests |
-| `specbound pack resolve` | users, authors | Turn a tag or branch into a pinned SHA |
+| `specbound inspect` | catalog authors, debugging | Show subjects, observations and evaluations |
+| `specbound catalog validate` | catalog authors | Check a catalog |
+| `specbound catalog test` | catalog authors | Run a catalog's tests |
+| `specbound catalog resolve` | users, authors | Turn a tag or branch into a pinned SHA |
 | `specbound schema` | authors, editors | Print JSON Schemas |
 
 ## Global options
@@ -40,7 +40,7 @@ terms of [GLOSSARY.md](../../GLOSSARY.md).
 |---|---|---|
 | `-C, --repo PATH` | current directory, resolved to the Git root | Repository |
 | `-c, --config PATH` | `<repo>/.specbound.yaml` | Configuration file |
-| `--offline` | off | No network; packs must already be cached |
+| `--offline` | off | No network; catalogs must already be cached |
 | `--color auto\|always\|never` | `auto` (honors `NO_COLOR`) | Colors |
 | `-q, --quiet` / `-v, --verbose` | — | Less or more output |
 | `--version`, `-h, --help` | — | — |
@@ -53,35 +53,35 @@ cache directory), `NO_COLOR`.
 | Code | Meaning |
 |---|---|
 | `0` | Success, nothing blocks |
-| `1` | Blocking findings (`check`) or failed checks (`pack validate`, `pack test`) |
-| `2` | Usage or configuration error: invalid option, configuration or pin, pack cannot be loaded, invalid import file |
+| `1` | Blocking findings (`check`) or failed checks (`catalog validate`, `catalog test`) |
+| `2` | Usage or configuration error: invalid option, configuration or pin, catalog cannot be loaded, invalid import file |
 | `3` | Internal error (a bug); the message asks for an issue |
 
 ## `specbound check`
 
 ```
 specbound check [--base REF | --base-commit SHA] [--head REF]
-                [--pack SOURCE]... [--evidence PATH]... [--base-evidence PATH]...
-                [--gate new|all|none] [--unknown warn|fail]
+                [--catalog SOURCE]... [--observations PATH]... [--base-observations PATH]...
+                [--gate new|all|none] [--undetermined warn|fail]
                 [--config-from base|head]
                 [--show new|all] [--json PATH] [--sarif PATH] [--markdown PATH]
 ```
 
-### What is evaluated
+### What is assessed
 
 | Option | Meaning |
 |---|---|
-| (none) | Evaluates the **working tree**, including uncommitted changes. No comparison. |
-| `--head REF` | Evaluates a commit instead of the working tree. |
+| (none) | Assesses the **working tree**, including uncommitted changes. No comparison. |
+| `--head REF` | Assesses a commit instead of the working tree. |
 | `--base REF` | Comparison. The base is the **merge base** of head and `REF`, the same way GitHub builds a PR diff. For `specbound check --base main`. |
 | `--base-commit SHA` | Comparison against exactly this commit, without merge base. Used by the Action (`--head HEAD --base-commit HEAD^1` on the merge commit). |
 
-### Where packs and configuration come from
+### Where catalogs and configuration come from
 
 | Option | Meaning |
 |---|---|
-| `--config-from base\|head` | Default: `base` when comparing, otherwise `head`. `base` is the guard against fork PRs. The CLI behaves the same way locally so results match CI. To try a changed `.specbound.yaml` locally, use `--config-from head`. |
-| `--pack SOURCE` | Repeatable. **Replaces** the packs from the configuration. Without a configuration file this is how to try Specbound. Tags are allowed here (`@v1.2.0`); the CLI then warns that the result is not reproducible and prints the resolved SHA. |
+| `--config-from base\|head` | Default: `base` when comparing, otherwise `head`. `base` is the guard against fork PRs. The CLI behaves the same way locally so outcomes match CI. To try a changed `.specbound.yaml` locally, use `--config-from head`. |
+| `--catalog SOURCE` | Repeatable. **Replaces** the profile from the configuration. Without a configuration file this is how to try Specbound. Tags are allowed here (`@v1.2.0`); the CLI then warns that the outcome is not reproducible and prints the resolved SHA. |
 
 Source syntax: `github:owner/repo@REF`, `git+https://host/path@REF`,
 `path:./dir`. In `.specbound.yaml`, `REF` is always a full SHA.
@@ -90,29 +90,29 @@ Source syntax: `github:owner/repo@REF`, `git+https://host/path@REF`,
 configuration is used and `--gate` becomes `none`. The first output line says
 so.
 
-### Evidence import
+### Observation import
 
 | Option | Meaning |
 |---|---|
-| `--evidence PATH` | Repeatable. A file or a directory (all `*.json` in it). Applies to the head or working tree. |
-| `--base-evidence PATH` | Repeatable. Applies to the base when comparing. |
+| `--observations PATH` | Repeatable. An import file or a directory (all `*.json` in it). Applies to the head or working tree. |
+| `--base-observations PATH` | Repeatable. Applies to the base when comparing. |
 
-Format: `specbound schema evidence-import`. Rules: main design, section 3a.
+Format: `specbound schema observation-import`. Rules: main design, section 3a.
 
 ### What blocks
 
 | Option | Default | Meaning |
 |---|---|---|
-| `--gate new` | when comparing | Only new `error` FAILs and coverage loss block |
-| `--gate all` | without comparison | Every `error` FAIL blocks |
+| `--gate new` | when comparing | Only new `error` violations and coverage loss block |
+| `--gate all` | without comparison | Every `error` violation blocks |
 | `--gate none` | — | Nothing blocks; only exit codes `2` and `3` are possible |
-| `--unknown warn\|fail` | from configuration, else `warn` | Whether UNKNOWN counts like FAIL (when comparing, only new UNKNOWN) |
+| `--undetermined warn\|fail` | from configuration, else `warn` | Whether undetermined findings block like violations (when comparing, only new ones) |
 
 ### Outputs
 
 | Option | Meaning |
 |---|---|
-| `--show new\|all` | Text output. `new` (default) lists new, unknown and fixed findings one by one and summarizes debt as a count; `all` also lists debt. Without comparison everything is listed. |
+| `--show new\|all` | Text output. `new` (default) lists new, undetermined and fixed findings one by one and summarizes debt as a count; `all` also lists debt. Without comparison everything is listed. |
 | `--json PATH\|-` | `report.json` as defined by `specbound schema report` |
 | `--sarif PATH\|-` | SARIF 2.1.0; when comparing, only new findings (main design, section 8) |
 | `--markdown PATH\|-` | Markdown summary; **appends** if the file exists, which suits `$GITHUB_STEP_SUMMARY` |
@@ -124,25 +124,25 @@ Comparison with new violations:
 ```
 $ specbound check --base main
 specbound 0.1.0 · base 4e1a2b3 (merge-base with main) · head: working tree
-packs  rest-basics 1.2.0 (3f2c1a9)
-specs  api/openapi.yaml — 42 operations, 18 schemas
+catalogs  rest-basics 1.2.0 (3f2c1a9)
+specs     api/openapi.yaml — 42 operations, 18 schemas
 
 ✗ 2 new violations
 
   SEC-001  Every operation requires authentication                   error
     GET /admin/stats                              api/openapi.yaml:212
     effectiveSecurity is empty
-    fix: Add a security requirement to the operation or globally, or waive
-         it with a reason (x-specbound.waive).
+    fix: Add a security requirement to the operation or globally, or record
+         a deviation with a justification (x-specbound.deviations).
 
   DOC-003  Every parameter has a description                         error
-    GET /users › parameter query:limit            api/openapi.yaml:48
-    required field description is missing
+    GET /users › parameter:query:limit            api/openapi.yaml:48
+    parameter:query:limit: required field description is missing
 
-! 1 new unknown
-  SEC-002  …  GET /files › $ref https://example.com/common.yaml is not resolved
+! 1 new undetermined
+  SEC-002  …  GET /files › reference https://example.com/common.yaml is not resolved (remote)
 
-✓ 3 fixed · 147 existing · 2 waived · 1 removed
+✓ 3 fixed · 147 existing · 2 accepted · 1 removed
 
 blocked: 2 new violations · more: specbound explain SEC-001
 ```
@@ -160,7 +160,7 @@ tip: run with --base main to see only what your change introduces
 Trying it without configuration:
 
 ```
-$ npx specbound check --pack github:example-org/specbound-pack-rest-basics@v1.2.0
+$ npx specbound check --catalog github:example-org/specbound-catalog-rest-basics@v1.2.0
 warning: v1.2.0 is a tag; resolved to 3f2c1a9…. Pin the SHA for reproducible results.
 …
 ```
@@ -168,12 +168,12 @@ warning: v1.2.0 is a tag; resolved to 3f2c1a9…. Pin the SHA for reproducible r
 ## `specbound init`
 
 ```
-specbound init [--pack SOURCE]... [--spec PATH]... [--github] [--force]
+specbound init [--catalog SOURCE]... [--spec PATH]... [--github] [--force]
 ```
 
 - Discovers the specs in the repository and writes `.specbound.yaml`.
-  `--pack` accepts tags and writes the **resolved SHA**, with the tag as a
-  comment. Without `--pack`, the starter pack is used.
+  `--catalog` accepts tags and writes the **resolved SHA** into the profile,
+  with the tag as a comment. Without `--catalog`, the starter catalog is used.
 - `--github` also writes the two workflow files to `.github/workflows/`.
 - Existing files are only overwritten with `--force`.
 - Ends by printing the next step: `specbound check`.
@@ -182,7 +182,7 @@ specbound init [--pack SOURCE]... [--spec PATH]... [--github] [--force]
 ```
 $ specbound init --github
 found   api/openapi.yaml (OpenAPI 3.1)
-pinned  github:example-org/specbound-pack-rest-basics@3f2c1a9… (v1.2.0)
+pinned  github:example-org/specbound-catalog-rest-basics@3f2c1a9… (v1.2.0)
 wrote   .specbound.yaml
 wrote   .github/workflows/specbound.yml
 wrote   .github/workflows/specbound-report.yml
@@ -192,31 +192,33 @@ next    specbound check
 ## `specbound explain`
 
 ```
-specbound explain CONTROL [--pack SOURCE]...
+specbound explain CONTROL [--catalog SOURCE]...
 ```
 
-Shows title, pack and version, severity, rationale, remediation, `docsUrl`,
-target subject kind, required capability and the assertions in readable form.
-`CONTROL` is an id or `pack-id:ID`. If the id is ambiguous across packs, it
-exits with `2` and lists the matches.
+Shows title, catalog and version, severity, rationale, remediation,
+`docsUrl`, the subject kind it applies to, the capability it needs and the
+assertions in readable form. `CONTROL` is an id or `catalog-id:ID`. If the id
+is ambiguous across catalogs, it exits with `2` and lists the matches.
 
 ## `specbound inspect`
 
-The key tool for pack authors: it shows what rules are written against.
+The key tool for catalog authors: it shows what assertions are written
+against.
 
 ```
 specbound inspect subjects [--spec PATH] [--kind api.operation|api.schema|api.document]
-specbound inspect evidence SELECTOR [--evidence PATH]...
-specbound inspect eval CONTROL SELECTOR [--pack SOURCE]...
+specbound inspect observations SELECTOR [--observations PATH]...
+specbound inspect eval CONTROL SELECTOR [--catalog SOURCE]...
 ```
 
 - `subjects` lists all subjects with selector, file and line.
-- `evidence` prints a subject's evidence as JSON, built-in and imported,
-  grouped by capability.
-- `eval` evaluates one control against one subject and shows the decision
-  tree: which assertion produced which result, and why.
+- `observations` prints a subject's observations as JSON, built-in and
+  imported, grouped by capability, each with its origin.
+- `eval` evaluates one control for one subject and shows how the
+  determination came about: which assertion passed, failed or was
+  undetermined, and why.
 
-**Selector syntax** (also used in evidence import):
+**Selector syntax** (also used in import files):
 
 | Form | Example |
 |---|---|
@@ -230,31 +232,31 @@ unambiguous; otherwise it exits with `2` and lists the candidates.
 
 ```
 $ specbound inspect eval SEC-001 "GET /health"
-SEC-001 on GET /health → WAIVED (underlying: FAIL)
+SEC-001 on GET /health → not satisfied (fail), accepted
   all
   ├─ ✗ effectiveSecurity notEmpty — effectiveSecurity is empty
   └─ ✓ effectiveSecurity every … — empty list
-  waiver: "Public health check, intentionally unauthenticated" (api/openapi.yaml:301)
+  deviation: "Public health check, intentionally unauthenticated" (api/openapi.yaml:301)
 ```
 
-## `specbound pack …`
+## `specbound catalog …`
 
 ```
-specbound pack validate [PATH]                 # default: current directory
-specbound pack test [PATH] [--update]          # --update writes actual results as expected
-specbound pack resolve SOURCE                  # prints the pinned line for .specbound.yaml
+specbound catalog validate [PATH]              # default: current directory
+specbound catalog test [PATH] [--update]       # --update writes actual determinations as expected
+specbound catalog resolve SOURCE               # prints the pinned line for .specbound.yaml
 ```
 
-- `validate` checks the manifest, controls, assertions (operators, paths, RE2
-  patterns), shipped capability schemas and the structure of tests. Errors come
-  with file and line.
+- `validate` checks `catalog.yaml`, controls, assertions (operators, paths,
+  RE2 patterns), shipped capability schemas and the structure of tests. Errors
+  come with file and line.
 - `test` runs `tests/*.yaml` and shows differences as a diff.
 - `resolve` turns a tag or branch into a SHA without changing the
   configuration.
 
 ```
-$ specbound pack resolve github:example-org/specbound-pack-rest-basics@v1.3.0
-- source: github:example-org/specbound-pack-rest-basics@9b7e…(40 hex)  # v1.3.0
+$ specbound catalog resolve github:example-org/specbound-catalog-rest-basics@v1.3.0
+- catalog: github:example-org/specbound-catalog-rest-basics@9b7e…(40 hex)  # v1.3.0
 ```
 
 ## `specbound schema`
@@ -263,19 +265,20 @@ $ specbound pack resolve github:example-org/specbound-pack-rest-basics@v1.3.0
 specbound schema NAME
 ```
 
-`NAME` is one of `config`, `pack`, `control`, `report`, `evidence-import`,
-`openapi.operation`, `openapi.schema`, `openapi.document`. Prints the JSON
-Schema, which can feed a YAML editor's autocompletion for `.specbound.yaml`.
+`NAME` is one of `config`, `catalog`, `control`, `report`,
+`observation-import`, `openapi.operation`, `openapi.schema`,
+`openapi.document`. Prints the JSON Schema, which can feed a YAML editor's
+autocompletion for `.specbound.yaml`.
 
 ## `.specbound.yaml` (complete)
 
 ```yaml
 version: 1
-packs:
-  - source: github:example-org/specbound-pack-rest-basics@<40-hex-sha>  # v1.2.0
+profile:               # the adopted catalogs, each pinned
+  - catalog: github:example-org/specbound-catalog-rest-basics@<40-hex-sha>  # v1.2.0
 specs:                 # optional; default: automatic discovery
   - api/openapi.yaml
-unknown: warn          # warn | fail
+undetermined: warn     # warn | fail
 comment: true          # Action only: PR comment on/off
 ```
 
@@ -283,8 +286,9 @@ Unknown keys are an error (exit code `2`), so typos get noticed.
 
 ## Not in the first version
 
-- `pack update` / `pack outdated` (automatic pin updates)
-- `pack new` (scaffold for a new pack)
+- `catalog update` / `catalog outdated` (automatic pin updates)
+- `catalog new` (scaffold for a new catalog)
+- Profile entries that select or exclude controls or set parameters.
 - Filters such as `--control` for `check`; `inspect eval` covers debugging.
 - Interactive prompts in `init`.
 - A `watch` mode.

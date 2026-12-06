@@ -20,10 +20,10 @@ changed as a whole, and other aggregates refer to it only by identity:
 
 | Aggregate | Root | Contains | Identity |
 |---|---|---|---|
-| Pack revision | `PackRevision` | controls, assertions, pack tests, capability schemas | pack id + commit |
-| Spec | `Spec` | subjects, evidence, elements, waivers | spec path + revision |
-| Assessment | `Assessment` | evaluations, results, findings | revision + pack revisions |
-| Run | `Run` | the assessments, comparison, classified findings, gate decision, report | — (one per invocation) |
+| Catalog revision | Catalog revision | controls, assertions, catalog tests, capability schemas | catalog id + commit |
+| Spec | Spec | subjects, observations, elements, deviations | spec path + revision |
+| Assessment | Assessment | evaluations, determinations, findings | revision + catalog revisions |
+| Run | Run | the assessments, comparison, classified findings, gate decision, report | — (one per invocation) |
 
-Configuration (`Config`) is a value object read from a revision, not an
-aggregate.
+The configuration (with its profile) is a value object read from a revision,
+not an aggregate. This split is a proposal; the builder may refine it.
