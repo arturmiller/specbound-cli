@@ -118,13 +118,22 @@ function noticeLine(notice: Notice, c: Colors): string {
   return `${level} ${where}${notice.message}`;
 }
 
+/** `N undetermined, K unassessable`, leaving out a count that is zero. */
+function undeterminedCounts(findings: number, problems: number): string {
+  const parts: string[] = [];
+  if (findings > 0) parts.push(`${findings} undetermined`);
+  if (problems > 0) parts.push(`${problems} unassessable`);
+  return parts.join(", ");
+}
+
 function verdict(decision: GateDecision, c: Colors): string {
   const violations = decision.blocking.filter((finding) => finding.reason === "fail").length;
-  const undetermined = decision.blocking.length - violations + decision.blockingProblems.length;
-  if (violations + undetermined === 0) return c.green("ok: nothing blocks");
+  const undetermined = decision.blocking.length - violations;
+  const unassessable = decision.blockingProblems.length;
+  if (violations + undetermined + unassessable === 0) return c.green("ok: nothing blocks");
   const parts: string[] = [];
   if (violations > 0) parts.push(plural(violations, "violation"));
-  if (undetermined > 0) parts.push(`${undetermined} undetermined`);
+  if (undetermined + unassessable > 0) parts.push(undeterminedCounts(undetermined, unassessable));
   return c.red(`blocked: ${parts.join(", ")}`);
 }
 
@@ -162,9 +171,10 @@ export function renderText(input: TextInput): string {
     for (const finding of violations) paragraphs.push(findingBlock(finding, c, quiet));
   }
 
-  const undeterminedCount = undetermined.length + assessment.unassessable.length;
-  if (undeterminedCount > 0) {
-    paragraphs.push([c.yellow(`! ${undeterminedCount} undetermined`)]);
+  if (undetermined.length + assessment.unassessable.length > 0) {
+    paragraphs.push([
+      c.yellow(`! ${undeterminedCounts(undetermined.length, assessment.unassessable.length)}`),
+    ]);
     for (const finding of undetermined) paragraphs.push(findingBlock(finding, c, quiet));
     if (assessment.unassessable.length > 0) {
       paragraphs.push(assessment.unassessable.flatMap(problemLines));

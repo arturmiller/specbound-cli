@@ -51,14 +51,14 @@ const assessment: Assessment = {
 };
 
 describe("decideGate", () => {
-  it("gate all blocks error violations, not warnings or accepted ones", () => {
+  it("gate all blocks error violations and unassessable problems, not warnings or accepted ones", () => {
     expect(decideGate(assessment, "all", "warn")).toEqual({
       blocking: [failError],
-      blockingProblems: [],
+      blockingProblems: assessment.unassessable,
     });
   });
 
-  it("undetermined fail adds undetermined findings and unassessable problems", () => {
+  it("undetermined fail adds undetermined findings", () => {
     expect(decideGate(assessment, "all", "fail")).toEqual({
       blocking: [failError, undetermined],
       blockingProblems: assessment.unassessable,

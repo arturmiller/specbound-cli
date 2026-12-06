@@ -9,7 +9,7 @@ export type GateMode = "all" | "none";
 export interface GateDecision {
   /** Findings that block, in assessment order. */
   blocking: Finding[];
-  /** Unassessable problems that block (only under the undetermined policy `fail`). */
+  /** Unassessable problems that block: all of them unless nothing blocks. */
   blockingProblems: SpecProblem[];
 }
 
@@ -19,7 +19,10 @@ function blocks(finding: Finding, undetermined: UndeterminedPolicy): boolean {
   return undetermined === "fail";
 }
 
-/** Decide which findings and problems of an assessment block. */
+/**
+ * Decide which findings and problems of an assessment block. The undetermined policy decides only
+ * about undetermined findings; a part that cannot be assessed blocks whenever anything blocks.
+ */
 export function decideGate(
   assessment: Assessment,
   mode: GateMode,
@@ -30,6 +33,6 @@ export function decideGate(
   }
   return {
     blocking: assessment.findings.filter((finding) => blocks(finding, undetermined)),
-    blockingProblems: undetermined === "fail" ? [...assessment.unassessable] : [],
+    blockingProblems: [...assessment.unassessable],
   };
 }

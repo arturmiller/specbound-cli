@@ -164,16 +164,33 @@ describe("specbound check", () => {
     expect(await main(["check", "--undetermined", "warn"], override)).toBe(0);
   });
 
-  it("unassessable specs are listed as undetermined", async () => {
+  it("unassessable specs are listed in the undetermined section", async () => {
     const repo = await basicRepo();
-    await repo.commit({ "api/broken.openapi.yaml": "openapi: 3.1.0\npaths: [\n" });
+    await repo.commit({
+      [SPEC]: remoteRefSpec(),
+      "api/broken.openapi.yaml": "openapi: 3.1.0\npaths: [\n",
+    });
     const io = memoryIO({ cwd: repo.dir, env: await testEnv() });
     expect(await main(["check", "--gate", "none"], io)).toBe(0);
-    expect(io.out()).toContain("! 1 undetermined");
+    expect(io.out()).toContain("! 1 undetermined, 1 unassessable");
     expect(io.out()).toMatch(/\n {2}api\/broken\.openapi\.yaml: .+\n/);
     // A multi-line explanation (the YAML error with its code frame) stays inside the section.
-    const section = io.out().split("! 1 undetermined\n\n")[1]?.split("\n\naccepted ")[0] ?? "";
-    expect(section.split("\n").filter((line) => !line.startsWith("  "))).toEqual([]);
+    const section =
+      io.out().split("! 1 undetermined, 1 unassessable\n\n")[1]?.split("\n\naccepted ")[0] ?? "";
+    expect(section.split("\n").filter((line) => line !== "" && !line.startsWith("  "))).toEqual([]);
+    expect(lastLine(io.out())).toBe("ok: nothing blocks");
+  });
+
+  it("an unassessable spec blocks under the default options", async () => {
+    const repo = await basicRepo();
+    await repo.commit({
+      [SPEC]: fixedSpec(),
+      "api/broken.openapi.yaml": "openapi: 3.1.0\npaths: [\n",
+    });
+    const io = memoryIO({ cwd: repo.dir, env: await testEnv() });
+    expect(await main(["check"], io)).toBe(1);
+    expect(io.out()).toContain("! 1 unassessable");
+    expect(lastLine(io.out())).toBe("blocked: 1 unassessable");
   });
 
   it("--head checks the commit, not the working tree", async () => {
