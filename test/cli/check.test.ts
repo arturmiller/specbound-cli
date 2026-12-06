@@ -174,7 +174,7 @@ describe("specbound check", () => {
     expect(await main(["check", "--gate", "none"], io)).toBe(0);
     expect(io.out()).toContain("! 1 undetermined, 1 unassessable");
     expect(io.out()).toMatch(/\n {2}api\/broken\.openapi\.yaml: .+\n/);
-    // A multi-line explanation (the YAML error with its code frame) stays inside the section.
+    // Every line of the section belongs to a finding or a problem.
     const section =
       io.out().split("! 1 undetermined, 1 unassessable\n\n")[1]?.split("\n\naccepted ")[0] ?? "";
     expect(section.split("\n").filter((line) => line !== "" && !line.startsWith("  "))).toEqual([]);
@@ -292,6 +292,44 @@ describe("specbound check", () => {
     const io = memoryIO({ cwd: repo.dir, env: await testEnv() });
     expect(await main(["check"], io)).toBe(2);
     expect(io.err()).toContain("error: configured spec api/missing.yaml does not exist");
+  });
+
+  it("escapes control characters of repository content in the report", async () => {
+    const repo = await basicRepo();
+    const injected = [
+      '  "/a\\n::error::x\\e[2J":',
+      "    get:",
+      "      responses:",
+      '        "200":',
+      "          description: OK",
+      "",
+    ].join("\n");
+    await repo.commit({ [SPEC]: fixedSpec().replace("  /health:\n", `${injected}  /health:\n`) });
+    const io = memoryIO({ cwd: repo.dir, env: await testEnv() });
+    expect(await main(["check"], io)).toBe(1);
+    expect(io.out()).toContain("GET /a\\u000a::error::x\\u001b[2J");
+    expect(io.out()).not.toContain("\n::error");
+    expect(io.out()).not.toContain(ESC);
+  });
+
+  it("a broken spec is reported on one line, without its code frame", async () => {
+    const repo = await basicRepo();
+    await repo.commit({ "api/broken.openapi.yaml": "openapi: 3.1.0\n::error::x [\n" });
+    const io = memoryIO({ cwd: repo.dir, env: await testEnv() });
+    await main(["check"], io);
+    expect(io.out()).toMatch(/\n {2}api\/broken\.openapi\.yaml: .+ at line 2, column \d+\n\n/);
+    expect(io.out()).not.toMatch(/^\s*::error/m);
+  });
+
+  it("escapes control characters of repository content in errors", async () => {
+    const repo = await basicRepo();
+    await repo.commit({
+      ".specbound.yaml":
+        'version: 1\nprofile:\n  - catalog: path:./catalogs/basic\nspecs:\n  - "a\\n::error::x\\e[2J"\n',
+    });
+    const io = memoryIO({ cwd: repo.dir, env: await testEnv() });
+    expect(await main(["check"], io)).toBe(2);
+    expect(io.err()).toBe("error: configured spec a\\u000a::error::x\\u001b[2J does not exist\n");
   });
 
   it("no specs at all is a configuration error", async () => {

@@ -2,6 +2,7 @@ import { Command, CommanderError, Option } from "commander";
 import { SpecboundError } from "../core/index.js";
 import { ISSUES_URL, TOOL_NAME } from "../names.js";
 import { type CheckOptions, runCheck } from "./check.js";
+import { escapeControl } from "./render/escape.js";
 import { packageVersion } from "./version.js";
 
 export interface CliIO {
@@ -34,10 +35,14 @@ function collect(value: string, previous: string[] = []): string[] {
   return [...previous, value];
 }
 
-/** Print a usage or configuration error with its hint; returns exit code 2. */
+/**
+ * Print a usage or configuration error with its hint; returns exit code 2. Messages can quote
+ * repository content (configuration, catalogs, Git output), so their control characters are
+ * escaped.
+ */
 function reportError(error: SpecboundError, io: CliIO): number {
-  io.stderr(`error: ${error.message}\n`);
-  if (error.hint) io.stderr(`hint: ${error.hint}\n`);
+  io.stderr(`error: ${escapeControl(error.message)}\n`);
+  if (error.hint) io.stderr(`hint: ${escapeControl(error.hint)}\n`);
   return 2;
 }
 
@@ -121,7 +126,7 @@ export async function toExitCode(run: () => Promise<number>, io: CliIO): Promise
       return reportError(error, io);
     }
     const message = error instanceof Error ? error.message : String(error);
-    io.stderr(`internal error: ${message}\n`);
+    io.stderr(`internal error: ${escapeControl(message)}\n`);
     io.stderr(`please report this at ${ISSUES_URL}\n`);
     return 3;
   }

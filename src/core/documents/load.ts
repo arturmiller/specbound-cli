@@ -115,7 +115,9 @@ export function loadDocument(path: string, bytes: Uint8Array): LoadedDocument {
   const doc = docs[0] as Document.Parsed;
   const problem = doc.errors[0] ?? doc.warnings[0];
   if (problem) {
-    throw new DocumentError(path, problem.message);
+    // The message ends with a code frame of the spec's text after `at line L, column C:`; the
+    // line and column are enough, and spec text is kept out of the message.
+    throw new DocumentError(path, (problem.message.split("\n")[0] ?? "").replace(/:$/, ""));
   }
   checkNode(path, doc.contents);
   const value = doc.toJS({ maxAliasCount: 0 }) as JsonValue;

@@ -23,6 +23,7 @@ import {
 import { CONFIG_FILE, TOOL_NAME } from "../names.js";
 import { type ColorMode, useColor } from "./color.js";
 import type { CliIO } from "./main.js";
+import { escapeControl } from "./render/escape.js";
 import { renderText } from "./render/text.js";
 import { packageVersion } from "./version.js";
 
@@ -127,7 +128,7 @@ async function loadCatalogs(
     const fetched = await store.fetch(source);
     if (fetched.resolvedFromRef !== null && fetched.commit !== null) {
       io.stderr(
-        `warning: ${fetched.resolvedFromRef} is a tag; resolved to ${fetched.commit.slice(0, 7)}. Pin the SHA for reproducible results.\n`,
+        `warning: ${escapeControl(fetched.resolvedFromRef)} is a tag; resolved to ${fetched.commit.slice(0, 7)}. Pin the SHA for reproducible results.\n`,
       );
     }
     catalogs.push(

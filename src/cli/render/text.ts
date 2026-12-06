@@ -8,6 +8,7 @@ import type {
 } from "../../core/index.js";
 import { TOOL_NAME } from "../../names.js";
 import { type Colors, colors } from "../color.js";
+import { escapeControl as e } from "./escape.js";
 
 export interface TextInput {
   assessment: Assessment;
@@ -38,12 +39,18 @@ function padTo(text: string, column: number): string {
   return text + " ".repeat(Math.max(2, column - text.length));
 }
 
-/** Word-wrap `text` to WIDTH, starting with `first` and indenting continuation lines. */
+/**
+ * Word-wrap `text` to WIDTH, starting with `first` and indenting continuation lines. Whitespace,
+ * line breaks included, only separates words; other control characters are escaped.
+ */
 function wrap(first: string, text: string): string[] {
   const indent = " ".repeat(first.length);
   const lines: string[] = [];
   let line = first;
-  for (const word of text.split(/\s+/).filter((part) => part !== "")) {
+  for (const word of text
+    .split(/\s+/)
+    .filter((part) => part !== "")
+    .map(e)) {
     const prefix = lines.length === 0 ? first : indent;
     if (line === prefix || line.length + 1 + word.length <= WIDTH) {
       line = line === prefix ? line + word : `${line} ${word}`;
@@ -56,12 +63,6 @@ function wrap(first: string, text: string): string[] {
   return lines;
 }
 
-/** `text` after `first`, with further lines of a multi-line text indented by four spaces. */
-function block(first: string, text: string): string[] {
-  const [head = "", ...rest] = text.split(/\r?\n/).filter((line) => line.trim() !== "");
-  return [first + head, ...rest.map((line) => `    ${line}`)];
-}
-
 function labelled(label: string, values: string[]): string[] {
   const shown = values.length === 0 ? ["none"] : values;
   return shown.map((value, index) => `${index === 0 ? label.padEnd(10) : LABEL_INDENT}${value}`);
@@ -72,28 +73,28 @@ function specLine(spec: SpecSummary): string {
     spec.format === "openapi"
       ? `${plural(spec.operations, "operation")}, ${plural(spec.schemas, "schema")}`
       : plural(spec.schemas, "schema");
-  return `${spec.path} — ${counts}`;
+  return `${e(spec.path)} — ${counts}`;
 }
 
 /** The header and location lines every finding starts with. */
 function findingHead(finding: Finding, c: Colors): string[] {
   const severity = finding.severity === "warning" ? c.yellow("warning") : finding.severity;
   const title = padTo(
-    `  ${finding.controlId}  ${finding.controlTitle}`,
+    `  ${e(finding.controlId)}  ${e(finding.controlTitle)}`,
     WIDTH - finding.severity.length,
   );
   const subject =
     finding.element === null
-      ? finding.subject.selector
-      : `${finding.subject.selector} › ${finding.element.key}`;
-  const location = `${finding.location.path}:${finding.location.line}`;
+      ? e(finding.subject.selector)
+      : `${e(finding.subject.selector)} › ${e(finding.element.key)}`;
+  const location = `${e(finding.location.path)}:${finding.location.line}`;
   return [title + severity, padTo(`    ${subject}`, LOCATION_COLUMN) + location];
 }
 
 function findingBlock(finding: Finding, c: Colors, quiet: boolean): string[] {
   const lines = findingHead(finding, c);
   if (!quiet) {
-    lines.push(...block("    ", finding.explanation));
+    lines.push(`    ${e(finding.explanation)}`);
     if (finding.remediation !== undefined) lines.push(...wrap("    fix: ", finding.remediation));
   }
   return lines;
@@ -104,18 +105,19 @@ function acceptedBlock(finding: Finding, c: Colors): string[] {
   return [...findingHead(finding, c), ...wrap("    justification: ", justification)];
 }
 
-function problemLines(problem: SpecProblem): string[] {
+function problemLine(problem: SpecProblem): string {
   const where = problem.pointer === "" ? problem.path : `${problem.path}#${problem.pointer}`;
-  return block(`  ${where}: `, problem.explanation);
+  return `  ${e(where)}: ${e(problem.explanation)}`;
 }
 
 function noticeLine(notice: Notice, c: Colors): string {
   const level = notice.level === "warning" ? c.yellow("warning:") : "info:";
   let where = "";
   if (notice.path !== undefined) {
-    where = notice.line === undefined ? `${notice.path}: ` : `${notice.path}:${notice.line}: `;
+    where =
+      notice.line === undefined ? `${e(notice.path)}: ` : `${e(notice.path)}:${notice.line}: `;
   }
-  return `${level} ${where}${notice.message}`;
+  return `${level} ${where}${e(notice.message)}`;
 }
 
 /** `N undetermined, K unassessable`, leaving out a count that is zero. */
@@ -149,12 +151,11 @@ export function renderText(input: TextInput): string {
 
   const paragraphs: string[][] = [
     [
-      `${TOOL_NAME} ${input.version} · head: ${input.headLabel}`,
+      `${TOOL_NAME} ${input.version} · head: ${e(input.headLabel)}`,
       ...labelled(
         "catalogs",
-        assessment.catalogs.map(
-          (catalog) =>
-            `${catalog.id} ${catalog.version} (${catalog.commit?.slice(0, 7) ?? catalog.source})`,
+        assessment.catalogs.map((catalog) =>
+          e(`${catalog.id} ${catalog.version} (${catalog.commit?.slice(0, 7) ?? catalog.source})`),
         ),
       ),
       ...labelled("specs", assessment.specs.map(specLine)),
@@ -177,7 +178,7 @@ export function renderText(input: TextInput): string {
     ]);
     for (const finding of undetermined) paragraphs.push(findingBlock(finding, c, quiet));
     if (assessment.unassessable.length > 0) {
-      paragraphs.push(assessment.unassessable.flatMap(problemLines));
+      paragraphs.push(assessment.unassessable.map(problemLine));
     }
   }
 
