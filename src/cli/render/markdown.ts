@@ -1,0 +1,131 @@
+import type { Report, ReportFinding, ReportProblem } from "../../core/index.js";
+import { CONFIG_FILE, TOOL_NAME } from "../../names.js";
+
+const WORD_JOINER = "\u2060";
+
+/**
+ * Make untrusted text render as plain text on GitHub: one line, no mentions, no HTML, no links,
+ * no emphasis, no table breaks and no new blocks.
+ */
+export function escapeMarkdown(text: string): string {
+  return (
+    text
+      .replace(/\s+/g, " ")
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are dropped on purpose
+      .replace(/[\u0000-\u001f\u007f-\u009f]/g, "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/[\\`*_{}[\]()#+\-.!|~]/g, (char) => `\\${char}`)
+      .replace(/@/g, `@${WORD_JOINER}`)
+  );
+}
+
+const e = escapeMarkdown;
+
+function plural(count: number, word: string): string {
+  return `${count} ${word}${count === 1 ? "" : "s"}`;
+}
+
+function head(finding: ReportFinding): string {
+  const selector =
+    finding.element === null
+      ? e(finding.subject.selector)
+      : `${e(finding.subject.selector)} › ${e(finding.element.key)}`;
+  return `**${e(finding.controlId)}** ${e(finding.controlTitle)}: ${selector} (${e(finding.location.path)}:${finding.location.line})`;
+}
+
+function item(finding: ReportFinding): string {
+  const lines = [head(finding), e(finding.explanation)];
+  if (finding.remediation !== null) lines.push(`Fix: ${e(finding.remediation)}`);
+  return `- ${lines.join("<br>\n  ")}`;
+}
+
+function acceptedItem(finding: ReportFinding): string {
+  const justification = finding.deviation?.justification ?? "";
+  return `- ${head(finding)}<br>\n  Justification: ${e(justification)}`;
+}
+
+function problemItem(problem: ReportProblem): string {
+  const where = problem.pointer === "" ? problem.path : `${problem.path}#${problem.pointer}`;
+  return `- ${e(where)}: ${e(problem.explanation)}`;
+}
+
+function section(title: string, items: string[]): string[] {
+  return items.length === 0 ? [] : [`### ${title} (${items.length})`, items.join("\n")];
+}
+
+function catalogsLine(report: Report): string[] {
+  if (report.catalogs.length === 0) return [];
+  const catalogs = report.catalogs.map(
+    (c) =>
+      `${e(`${c.id} ${c.version}`)} (${c.commit === null ? e(c.source) : c.commit.slice(0, 7)})`,
+  );
+  return [`Catalogs: ${catalogs.join(", ")}`];
+}
+
+function comparisonSections(report: Report): { heading: string; blocks: string[] } {
+  const of = (classification: string): ReportFinding[] =>
+    report.findings.filter((finding) => finding.classification === classification);
+  const fresh = of("new");
+  const existing = of("existing");
+  const blocks = [
+    ...section("New violations", fresh.map(item)),
+    ...section("Coverage loss", report.coverageLoss.map(problemItem)),
+    ...section("New undetermined", of("new-undetermined").map(item)),
+    ...section("Unassessable", report.unassessable.map(problemItem)),
+    ...section("Previously undetermined, now a violation", of("previously-undetermined").map(item)),
+    ...section(
+      "Fixed",
+      of("fixed")
+        .map(head)
+        .map((line) => `- ${line}`),
+    ),
+    ...section("Accepted", of("accepted").map(acceptedItem)),
+    ...section(
+      "Removed",
+      report.removals.map((r) => `- ${e(r.selector)} (${e(r.spec)}:${r.line})`),
+    ),
+  ];
+  if (existing.length > 0) {
+    blocks.push(
+      `<details><summary>${existing.length} existing</summary>`,
+      existing.map(item).join("\n"),
+      "</details>",
+    );
+  }
+  return {
+    heading: fresh.length === 0 ? "No new violations" : plural(fresh.length, "new violation"),
+    blocks,
+  };
+}
+
+function singleSections(report: Report): { heading: string; blocks: string[] } {
+  const open = report.findings.filter((finding) => finding.deviation === null);
+  const violations = open.filter((finding) => finding.determination.reason === "fail");
+  const undetermined = open.filter((finding) => finding.determination.reason === "undetermined");
+  const accepted = report.findings.filter((finding) => finding.deviation !== null);
+  return {
+    heading: violations.length === 0 ? "No violations" : plural(violations.length, "violation"),
+    blocks: [
+      ...section("Violations", violations.map(item)),
+      ...section("Undetermined", undetermined.map(item)),
+      ...section("Unassessable", report.unassessable.map(problemItem)),
+      ...section("Accepted", accepted.map(acceptedItem)),
+    ],
+  };
+}
+
+/** Render the Markdown summary of a run for the job summary and the pull request comment. */
+export function renderMarkdown(report: Report): string {
+  const comparing = report.base !== null && !report.adoption;
+  const { heading, blocks } = comparing ? comparisonSections(report) : singleSections(report);
+  const paragraphs = [
+    `## ${TOOL_NAME}: ${report.adoption ? "Adoption mode: nothing blocks" : heading}`,
+  ];
+  if (report.adoption) {
+    paragraphs.push(`The base has no \`${CONFIG_FILE}\` yet; the head configuration is used.`);
+  }
+  paragraphs.push(...catalogsLine(report), ...blocks);
+  return `${paragraphs.join("\n\n")}\n`;
+}

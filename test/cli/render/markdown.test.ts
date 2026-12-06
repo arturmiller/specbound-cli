@@ -1,0 +1,228 @@
+import { describe, expect, it } from "vitest";
+import { escapeMarkdown, renderMarkdown } from "../../../src/cli/render/markdown.js";
+import {
+  type Assessment,
+  buildReport,
+  type CatalogRevision,
+  compare,
+  decideGate,
+  type Finding,
+  type RunInput,
+  type SubjectRef,
+} from "../../../src/core/index.js";
+
+const BASE_SHA = "4e1a2b3".padEnd(40, "0");
+
+const USERS: SubjectRef = {
+  kind: "api.operation",
+  spec: "api/openapi.yaml",
+  pointer: "/paths/~1users/get",
+  selector: "GET /users",
+  line: 14,
+};
+const CATALOG: CatalogRevision = {
+  id: "org.example.rest-basics",
+  version: "1.0.0",
+  name: "REST basics",
+  source: "path:./catalogs/basic",
+  commit: "3f2c1a9".padEnd(40, "0"),
+  capabilities: [],
+  controls: [],
+};
+
+function finding(controlId: string, overrides: Partial<Finding> = {}): Finding {
+  return {
+    fingerprint: `fp-${controlId}`,
+    catalogId: CATALOG.id,
+    controlId,
+    controlTitle: `Title of ${controlId}`,
+    severity: "error",
+    reason: "fail",
+    subject: {
+      kind: USERS.kind,
+      spec: USERS.spec,
+      pointer: USERS.pointer,
+      selector: USERS.selector,
+    },
+    element: null,
+    explanation: `${controlId} is violated`,
+    location: { path: USERS.spec, line: USERS.line },
+    deviation: null,
+    ...overrides,
+  };
+}
+
+function assessment(revision: string, parts: Partial<Assessment>): Assessment {
+  return {
+    revision,
+    catalogs: [CATALOG],
+    specs: [
+      { path: "api/openapi.yaml", format: "openapi", version: "3.1.0", operations: 3, schemas: 2 },
+    ],
+    unassessable: [],
+    missingSpecs: [],
+    evaluations: [],
+    findings: [],
+    subjects: [USERS],
+    notices: [],
+    ...parts,
+  };
+}
+
+function run(head: Assessment, base: Assessment | null, extra: Partial<RunInput> = {}): RunInput {
+  const comparison = base === null ? null : compare(base, head);
+  return {
+    toolVersion: "0.1.0",
+    remoteUrl: null,
+    head: { assessment: head, ref: null },
+    base: base === null ? null : { assessment: base, ref: "main", mergeBase: true },
+    comparison,
+    adoption: false,
+    gate: base === null ? "all" : "new",
+    undetermined: "warn",
+    decision: decideGate({ head, comparison }, base === null ? "all" : "new", "warn"),
+    configuration: null,
+    ...extra,
+  };
+}
+
+const LEGACY: SubjectRef = {
+  kind: "api.operation",
+  spec: "api/openapi.yaml",
+  pointer: "/paths/~1legacy/get",
+  selector: "GET /legacy",
+  line: 40,
+};
+
+describe("escapeMarkdown", () => {
+  it("escapes mentions, html, links and line breaks", () => {
+    const out = escapeMarkdown(
+      "@org/team <img src=x onerror=alert(1)> [x](https://evil) a|b\n# h <!--",
+    );
+    expect(out).not.toMatch(/@org/);
+    expect(out).not.toMatch(/<img|<!--/);
+    expect(out).not.toMatch(/\[x\]\(/);
+    expect(out).not.toContain("\n");
+    expect(out).toContain("a\\|b");
+    expect(out).toContain("@\u2060org");
+    expect(out).toContain("&lt;img");
+  });
+
+  it("collapses whitespace and drops other control characters", () => {
+    expect(escapeMarkdown("a \r\n\t b\u0000c\u001b[d\u007f")).toBe("a b" + "c\\[d");
+  });
+
+  it("backslash-escapes every markdown punctuation character", () => {
+    expect(escapeMarkdown("\\`*_{}[]()#+-.!|~")).toBe(
+      "\\\\\\`\\*\\_\\{\\}\\[\\]\\(\\)\\#\\+\\-\\.\\!\\|\\~",
+    );
+    expect(escapeMarkdown("a&b")).toBe("a&amp;b");
+  });
+});
+
+describe("renderMarkdown", () => {
+  const baseA = assessment(BASE_SHA, {
+    findings: [finding("OP-009"), finding("OP-005", { location: { path: USERS.spec, line: 5 } })],
+    subjects: [USERS, LEGACY],
+  });
+  const accepted = finding("OP-007", {
+    deviation: {
+      justification: "see [ticket](https://evil) @team <b>x</b>\n# big",
+      path: ".specbound.yaml",
+      line: 3,
+    },
+  });
+  const headA = assessment("working-tree", {
+    findings: [
+      finding("OP-001", {
+        remediation: "Add an operationId.",
+        explanation: "required\n# field <x>",
+      }),
+      finding("OP-005", { location: { path: USERS.spec, line: 5 } }),
+      accepted,
+    ],
+    unassessable: [{ path: "api/other.yaml", pointer: "/a", explanation: "cannot be read" }],
+  });
+
+  it("orders the sections as the design says", () => {
+    const out = renderMarkdown(buildReport(run(headA, baseA)));
+    const marks = [
+      "## specbound: 1 new violation",
+      "Catalogs: ",
+      "### New violations (1)",
+      "### Coverage loss",
+      "### Fixed (1)",
+      "### Accepted (1)",
+      "### Removed (1)",
+      "<details><summary>1 existing</summary>",
+      "</details>",
+    ];
+    const at = marks.map((m) => out.indexOf(m));
+    expect(
+      at.every((i) => i >= 0),
+      out,
+    ).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    expect(out).toContain("org\\.example\\.rest\\-basics 1\\.0\\.0 (3f2c1a9)");
+    expect(out).toMatch(
+      /\*\*OP\\-001\*\* Title of OP\\-001: GET \/users \(api\/openapi\\\.yaml:14\)<br>\n {2}required \\# field &lt;x&gt;<br>\n {2}Fix: Add an operationId\\\./,
+    );
+    const existing = out.slice(out.indexOf("<details>"));
+    expect(existing).toContain("OP\\-005");
+    expect(out.slice(0, out.indexOf("<details>"))).not.toContain("OP\\-005");
+  });
+
+  it("a justification with markdown renders escaped in the accepted section", () => {
+    const out = renderMarkdown(buildReport(run(headA, baseA)));
+    const section = out.slice(out.indexOf("### Accepted"));
+    expect(section).not.toMatch(/<b>|\[ticket\]\(|@team/);
+    expect(section).toContain("\\[ticket\\]\\(https://evil\\)");
+    expect(section).toContain("@\u2060team");
+    expect(section).toContain("&lt;b&gt;x&lt;/b&gt; \\# big");
+    for (const line of section.split("\n"))
+      expect(line).not.toMatch(/^#{1,6} (?!Accepted|Removed)/);
+  });
+
+  it("No new violations heading when comparing without any", () => {
+    const head = assessment("working-tree", {});
+    const out = renderMarkdown(buildReport(run(head, assessment(BASE_SHA, {}))));
+    expect(out.startsWith("## specbound: No new violations\n")).toBe(true);
+    expect(out).not.toContain("###");
+  });
+
+  it("without a comparison lists violations, undetermined, unassessable and accepted", () => {
+    const head = assessment("working-tree", {
+      findings: [
+        finding("OP-001"),
+        finding("OP-002", { reason: "undetermined", severity: "warning" }),
+        accepted,
+      ],
+      unassessable: [{ path: "api/other.yaml", pointer: "", explanation: "cannot be read" }],
+    });
+    const out = renderMarkdown(buildReport(run(head, null)));
+    expect(out.startsWith("## specbound: 1 violation\n")).toBe(true);
+    const marks = [
+      "### Violations (1)",
+      "### Undetermined (1)",
+      "### Unassessable (1)",
+      "### Accepted (1)",
+    ];
+    const at = marks.map((m) => out.indexOf(m));
+    expect(
+      at.every((i) => i >= 0),
+      out,
+    ).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    expect(out).toContain("api/other\\.yaml: cannot be read");
+  });
+
+  it("adoption mode heading", () => {
+    const head = assessment("working-tree", { findings: [finding("OP-001")] });
+    const base = assessment(BASE_SHA, {});
+    const report = buildReport(run(head, base, { adoption: true, gate: "none" }));
+    const out = renderMarkdown(report);
+    expect(out.startsWith("## specbound: Adoption mode: nothing blocks\n\n")).toBe(true);
+    expect(out).toContain(".specbound.yaml");
+    expect(out).toContain("### Violations (1)");
+  });
+});
