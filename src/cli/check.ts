@@ -1,6 +1,6 @@
 import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import {
   type Assessment,
   assess,
@@ -78,23 +78,26 @@ async function repositoryRoot(cwd: string, repo: string | undefined): Promise<st
   }
 }
 
-/** The real path of `path`, resolving symbolic links in the parts that exist. */
-async function realPathOf(path: string): Promise<string> {
-  try {
-    return await realpath(path);
-  } catch {
-    const parent = dirname(path);
-    return parent === path ? path : join(await realPathOf(parent), basename(path));
-  }
+/** `path` relative to `dir` with `/` separators, or null if it lies outside `dir`. */
+function inside(dir: string, path: string): string | null {
+  const rel = relative(dir, path).split(sep).join("/");
+  if (rel === "" || rel === ".." || rel.startsWith("../") || isAbsolute(rel)) return null;
+  return rel;
 }
 
-/** The repository-relative path of the configuration file. */
+/**
+ * The repository-relative path of the configuration file. The option is resolved lexically, so
+ * it names the same path in every revision: when comparing it is read from the base, and a link
+ * in the working tree must not lead that lookup elsewhere. Only the repository root and the
+ * current directory, which Git and the shell may spell differently, are resolved to real paths.
+ */
 async function configPath(repoDir: string, cwd: string, option?: string): Promise<string> {
   if (option === undefined) return CONFIG_FILE;
-  const path = relative(await realPathOf(repoDir), await realPathOf(resolve(cwd, option)))
-    .split(sep)
-    .join("/");
-  if (path === "" || path === ".." || path.startsWith("../") || isAbsolute(path)) {
+  const [realRepo, realCwd] = await Promise.all([realpath(repoDir), realpath(cwd)]);
+  const path =
+    inside(realRepo, resolve(realCwd, option)) ??
+    (isAbsolute(option) ? inside(repoDir, resolve(option)) : null);
+  if (path === null) {
     throw new SpecboundError("usage", `configuration file ${option} is outside the repository`);
   }
   return path;

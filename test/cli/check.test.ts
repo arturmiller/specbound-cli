@@ -1,11 +1,11 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import pkg from "../../package.json" with { type: "json" };
 import { main } from "../../src/cli/main.js";
 import { validateContract } from "../../src/core/index.js";
@@ -40,8 +40,11 @@ function catalogFiles(): Record<string, string> {
 }
 
 /** test/fixtures/repos/basic at the root and the basic catalog at catalogs/basic, committed. */
-async function basicRepo(): Promise<TestRepo> {
-  const repo = await createRepo({ ...fixtureFiles("repos/basic"), ...catalogFiles() });
+async function basicRepo(lifetime: "test" | "file" = "test"): Promise<TestRepo> {
+  const repo = await createRepo(
+    { ...fixtureFiles("repos/basic"), ...catalogFiles() },
+    { lifetime },
+  );
   await repo.commit({}, "initial");
   return repo;
 }
@@ -93,17 +96,44 @@ async function git(dir: string, args: string[]): Promise<string> {
 }
 
 /**
+ * A repository built once, before the tests of the enclosing describe block, and removed after the
+ * test file. Its tests must not change it.
+ */
+function sharedRepo(build: () => Promise<TestRepo>): () => TestRepo {
+  let repo: TestRepo | undefined;
+  beforeAll(async () => {
+    repo = await build();
+  });
+  return () => {
+    if (repo === undefined) throw new Error("the shared repository was not built");
+    return repo;
+  };
+}
+
+/** The configuration of the basic repository. */
+function basicConfig(): string {
+  const config = fixtureFiles("repos/basic")[".specbound.yaml"];
+  if (config === undefined) throw new Error("missing fixture .specbound.yaml");
+  return config;
+}
+
+/** The basic repository without its configuration. */
+function unconfiguredFiles(): Record<string, string> {
+  const { ".specbound.yaml": _, ...files } = fixtureFiles("repos/basic");
+  return files;
+}
+
+/**
  * A repository whose `main` holds one commit of `base` (default: the basic repository), with a
- * `feature` branch checked out that commits `changes` on top.
+ * `feature` branch checked out that commits `changes` on top. It lives until the end of the file,
+ * for `sharedRepo`.
  */
 async function featureRepo(
   changes: Record<string, string | null>,
-  base?: Record<string, string>,
+  base: Record<string, string> = fixtureFiles("repos/basic"),
 ): Promise<TestRepo> {
-  const repo =
-    base === undefined ? await basicRepo() : await createRepo({ ...base, ...catalogFiles() });
-  if (base !== undefined) await repo.commit({}, "initial");
-  await git(repo.dir, ["branch", "-M", "main"]);
+  const repo = await createRepo({ ...base, ...catalogFiles() }, { lifetime: "file" });
+  await repo.commit({}, "initial");
   await git(repo.dir, ["checkout", "-q", "-b", "feature"]);
   await repo.commit(changes, "feature");
   return repo;
@@ -543,9 +573,53 @@ describe("specbound check", () => {
 });
 
 describe("comparison", () => {
-  it("--base blocks only what the change introduces", async () => {
+  const admin = sharedRepo(() => featureRepo({ [SPEC]: adminSpec() }));
+  // Two feature commits: GET /admin, then a description change.
+  const twoCommits = sharedRepo(async () => {
     const repo = await featureRepo({ [SPEC]: adminSpec() });
-    const io = memoryIO({ cwd: repo.dir, env: await testEnv() });
+    await repo.commit({ [SPEC]: adminSpec().replace("description: Created", "description: Done") });
+    return repo;
+  });
+  const debt = sharedRepo(() =>
+    featureRepo({ [SPEC]: basicSpec().replace("description: Created", "description: Done") }),
+  );
+  const deviation = sharedRepo(() => featureRepo({ [SPEC]: withoutDeviation() }));
+  // The head adds the configuration and fixes OP-001; OP-002 stays an error.
+  const adoption = sharedRepo(() =>
+    featureRepo(
+      {
+        ".specbound.yaml": basicConfig(),
+        [SPEC]: basicSpec().replace("    post:\n", "    post:\n      operationId: createUser\n"),
+      },
+      unconfiguredFiles(),
+    ),
+  );
+  // The head re-pins to a catalog that does not exist and deletes the one the base pins, so only
+  // the base's configuration and catalog work.
+  const repinned = sharedRepo(() =>
+    featureRepo({
+      ...Object.fromEntries(Object.keys(catalogFiles()).map((path) => [path, null])),
+      ".specbound.yaml": "version: 1\nprofile:\n  - catalog: path:./catalogs/missing\n",
+      [SPEC]: adminSpec(),
+    }),
+  );
+  // The base configures conf/specbound.yaml; the head moves it to other/ and links conf/ there.
+  const linked = sharedRepo(async () => {
+    const repo = await featureRepo(
+      { "conf/specbound.yaml": null, "other/specbound.yaml": basicConfig(), [SPEC]: adminSpec() },
+      { ...unconfiguredFiles(), "conf/specbound.yaml": basicConfig() },
+    );
+    await rm(join(repo.dir, "conf"), { recursive: true, force: true });
+    await symlink(
+      join(repo.dir, "other"),
+      join(repo.dir, "conf"),
+      process.platform === "win32" ? "junction" : "dir",
+    );
+    return repo;
+  });
+
+  it("--base blocks only what the change introduces", async () => {
+    const io = memoryIO({ cwd: admin().dir, env: await testEnv() });
     expect(await main(["check", "--base", "main"], io)).toBe(1);
     expect(io.out()).toContain("· base ");
     expect(io.out()).toContain("(merge-base with main)");
@@ -558,35 +632,30 @@ describe("comparison", () => {
   });
 
   it("debt alone does not block", async () => {
-    const repo = await featureRepo({
-      [SPEC]: basicSpec().replace("description: Created", "description: User created"),
-    });
-    const io = memoryIO({ cwd: repo.dir, env: await testEnv() });
+    const io = memoryIO({ cwd: debt().dir, env: await testEnv() });
     expect(await main(["check", "--base", "main"], io)).toBe(0);
     expect(io.out()).not.toContain("new violation");
     expect(lastLine(io.out())).toBe("ok: nothing blocks");
   });
 
   it("--base-commit compares with exactly that commit", async () => {
-    const repo = await featureRepo({ [SPEC]: adminSpec() });
-    const previous = await git(repo.dir, ["rev-parse", "HEAD"]);
-    await repo.commit({
-      [SPEC]: adminSpec().replace("description: Created", "description: User created"),
-    });
-    const exact = memoryIO({ cwd: repo.dir, env: await testEnv() });
-    expect(await main(["check", "--base-commit", "HEAD~1"], exact)).toBe(0);
-    expect(firstLine(exact.out())).toBe(
-      `specbound ${pkg.version} · base ${previous.slice(0, 7)} · head: working tree`,
+    const repo = twoCommits();
+    const io = memoryIO({ cwd: repo.dir, env: await testEnv() });
+    expect(await main(["check", "--base-commit", "HEAD~1"], io)).toBe(0);
+    const previous = await git(repo.dir, ["rev-parse", "--short=7", "HEAD~1"]);
+    expect(firstLine(io.out())).toBe(
+      `specbound ${pkg.version} · base ${previous} · head: working tree`,
     );
-    expect(lastLine(exact.out())).toBe("ok: nothing blocks");
+    expect(lastLine(io.out())).toBe("ok: nothing blocks");
+  });
 
-    const mergeBase = memoryIO({ cwd: repo.dir, env: await testEnv() });
-    expect(await main(["check", "--base", "main"], mergeBase)).toBe(1);
+  it("--base compares with the merge base, not the previous commit", async () => {
+    const io = memoryIO({ cwd: twoCommits().dir, env: await testEnv() });
+    expect(await main(["check", "--base", "main"], io)).toBe(1);
   });
 
   it("removing a deviation is a new violation", async () => {
-    const repo = await featureRepo({ [SPEC]: withoutDeviation() });
-    const io = memoryIO({ cwd: repo.dir, env: await testEnv() });
+    const io = memoryIO({ cwd: deviation().dir, env: await testEnv() });
     expect(await main(["check", "--base", "main"], io)).toBe(1);
     expect(io.out()).toContain("✗ 1 new violation");
     expect(io.out()).toContain("  SEC-001  Every operation requires authentication");
@@ -594,54 +663,45 @@ describe("comparison", () => {
   });
 
   it("adoption mode uses the head configuration and never blocks", async () => {
-    const { ".specbound.yaml": config, ...unconfigured } = fixtureFiles("repos/basic");
-    if (config === undefined) throw new Error("missing fixture .specbound.yaml");
-    // The head adds the configuration and fixes OP-001; OP-002 stays an error.
-    const repo = await featureRepo(
-      {
-        ".specbound.yaml": config,
-        [SPEC]: basicSpec().replace("    post:\n", "    post:\n      operationId: createUser\n"),
-      },
-      unconfigured,
-    );
-    const io = memoryIO({ cwd: repo.dir, env: await testEnv() });
+    const io = memoryIO({ cwd: adoption().dir, env: await testEnv() });
     expect(await main(["check", "--base", "main"], io)).toBe(0);
     expect(firstLine(io.out())).toMatch(/^adoption mode:/);
     // The head's findings only: the base's OP-001, fixed at the head, is not listed.
     expect(io.out()).toContain("✗ 2 violations (1 error, 1 warning)");
     expect(io.out()).not.toContain("OP-001");
     expect(lastLine(io.out())).toBe("ok: nothing blocks");
+  });
 
-    const gateAll = memoryIO({ cwd: repo.dir, env: await testEnv() });
-    expect(await main(["check", "--base", "main", "--gate", "all", "--json", "-"], gateAll)).toBe(
-      0,
-    );
-    const report = JSON.parse(gateAll.out());
+  it("adoption mode ignores --gate", async () => {
+    const io = memoryIO({ cwd: adoption().dir, env: await testEnv() });
+    expect(await main(["check", "--base", "main", "--gate", "all", "--json", "-"], io)).toBe(0);
+    const report = JSON.parse(io.out());
     expect(report.adoption).toBe(true);
     expect(report.gate).toBe("none");
     expect(report.configuration.source).toBe("head");
   });
 
   it("the configuration comes from the base by default", async () => {
-    // The head re-pins to a catalog that does not exist and deletes the one the base pins, so only
-    // the base's configuration and catalog work.
-    const removed = Object.fromEntries(Object.keys(catalogFiles()).map((path) => [path, null]));
-    const repo = await featureRepo({
-      ...removed,
-      ".specbound.yaml": "version: 1\nprofile:\n  - catalog: path:./catalogs/missing\n",
-      [SPEC]: adminSpec(),
-    });
-    const io = memoryIO({ cwd: repo.dir, env: await testEnv() });
+    const io = memoryIO({ cwd: repinned().dir, env: await testEnv() });
     expect(await main(["check", "--base", "main", "--json", "-"], io)).toBe(1);
     const report = JSON.parse(io.out());
     expect(report.configuration.source).toBe("base");
     expect(report.catalogs.map((catalog: { source: string }) => catalog.source)).toEqual([
       "path:./catalogs/basic",
     ]);
+  });
 
-    const head = memoryIO({ cwd: repo.dir, env: await testEnv() });
-    expect(await main(["check", "--base", "main", "--config-from", "head"], head)).toBe(2);
-    expect(head.err()).toContain("catalogs/missing");
+  it("--config-from head reads the head configuration", async () => {
+    const io = memoryIO({ cwd: repinned().dir, env: await testEnv() });
+    expect(await main(["check", "--base", "main", "--config-from", "head"], io)).toBe(2);
+    expect(io.err()).toContain("catalogs/missing");
+  });
+
+  it("--config names the same path in the base when the head links its directory elsewhere", async () => {
+    const io = memoryIO({ cwd: linked().dir, env: await testEnv() });
+    expect(await main(["check", "--base", "main", "--config", "conf/specbound.yaml"], io)).toBe(1);
+    expect(io.out()).not.toContain("adoption mode");
+    expect(lastLine(io.out())).toBe("blocked: 1 new violation");
   });
 
   it("--gate new without a comparison is a usage error", async () => {
@@ -662,23 +722,29 @@ describe("comparison", () => {
     expect(io.err()).toContain("cannot be used with");
   });
 
-  it("an unknown base ref is a usage error", async () => {
-    const repo = await basicRepo();
-    const io = memoryIO({ cwd: repo.dir, env: await testEnv() });
+  it("an unknown --base ref is a usage error", async () => {
+    const io = memoryIO({ cwd: admin().dir, env: await testEnv() });
     expect(await main(["check", "--base", "nope"], io)).toBe(2);
     expect(io.err()).toBe("error: unknown revision: nope\n");
-    const commit = memoryIO({ cwd: repo.dir, env: await testEnv() });
-    expect(await main(["check", "--base-commit", "nope"], commit)).toBe(2);
-    expect(commit.err()).toBe("error: unknown revision: nope\n");
+  });
+
+  it("an unknown --base-commit is a usage error", async () => {
+    const io = memoryIO({ cwd: admin().dir, env: await testEnv() });
+    expect(await main(["check", "--base-commit", "nope"], io)).toBe(2);
+    expect(io.err()).toBe("error: unknown revision: nope\n");
   });
 });
 
 describe("outputs", () => {
+  // Outputs go to a fresh directory per test (the current directory), never into a shared repo.
+  const admin = sharedRepo(() => featureRepo({ [SPEC]: adminSpec() }));
+  const basic = sharedRepo(() => basicRepo("file"));
+
   it("--json writes a report that validates", async () => {
-    const repo = await featureRepo({ [SPEC]: adminSpec() });
-    const io = memoryIO({ cwd: repo.dir, env: await testEnv() });
-    expect(await main(["check", "--base", "main", "--json", "out.json"], io)).toBe(1);
-    const report = JSON.parse(await readFile(join(repo.dir, "out.json"), "utf8"));
+    const io = memoryIO({ cwd: await tempDir("specbound-out-"), env: await testEnv() });
+    const argv = ["check", "-C", admin().dir, "--base", "main", "--json", "out.json"];
+    expect(await main(argv, io)).toBe(1);
+    const report = JSON.parse(await readFile(join(io.cwd, "out.json"), "utf8"));
     expect(validateContract("report", report)).toEqual([]);
     expect(report.base.mergeBase).toBe(true);
     expect(report.findings.length).toBeGreaterThan(0);
@@ -688,8 +754,7 @@ describe("outputs", () => {
   });
 
   it("--json - prints only the report on stdout", async () => {
-    const repo = await basicRepo();
-    const io = memoryIO({ cwd: repo.dir, env: await testEnv({ CI: "true" }) });
+    const io = memoryIO({ cwd: basic().dir, env: await testEnv({ CI: "true" }) });
     expect(await main(["check", "--json", "-"], io)).toBe(1);
     const report = JSON.parse(io.out());
     expect(report.schemaVersion).toBe(1);
@@ -698,10 +763,10 @@ describe("outputs", () => {
   });
 
   it("--sarif writes SARIF with only new findings", async () => {
-    const repo = await featureRepo({ [SPEC]: adminSpec() });
-    const io = memoryIO({ cwd: repo.dir, env: await testEnv() });
-    expect(await main(["check", "--base", "main", "--sarif", "out.sarif"], io)).toBe(1);
-    const sarif = JSON.parse(await readFile(join(repo.dir, "out.sarif"), "utf8"));
+    const io = memoryIO({ cwd: await tempDir("specbound-out-"), env: await testEnv() });
+    const argv = ["check", "-C", admin().dir, "--base", "main", "--sarif", "out.sarif"];
+    expect(await main(argv, io)).toBe(1);
+    const sarif = JSON.parse(await readFile(join(io.cwd, "out.sarif"), "utf8"));
     expect(sarif.version).toBe("2.1.0");
     const results = sarif.runs[0].results;
     expect(results.map((result: { ruleId: string }) => result.ruleId)).toEqual([
@@ -710,49 +775,50 @@ describe("outputs", () => {
   });
 
   it("--markdown appends to an existing file", async () => {
-    const repo = await featureRepo({ [SPEC]: adminSpec() });
-    const summary = join(repo.dir, "summary.md");
+    const summary = join(await tempDir("specbound-out-"), "summary.md");
     await writeFile(summary, "previous step\n");
-    const io = memoryIO({ cwd: repo.dir, env: await testEnv() });
+    const io = memoryIO({ cwd: admin().dir, env: await testEnv() });
     await main(["check", "--base", "main", "--markdown", summary], io);
     const text = await readFile(summary, "utf8");
     expect(text.startsWith("previous step\n\n## specbound:")).toBe(true);
+  });
 
-    const fresh = memoryIO({ cwd: repo.dir, env: await testEnv() });
-    await main(["check", "--base", "main", "--markdown", "fresh.md"], fresh);
-    expect((await readFile(join(repo.dir, "fresh.md"), "utf8")).startsWith("## specbound:")).toBe(
-      true,
-    );
+  it("--markdown creates a missing file", async () => {
+    const io = memoryIO({ cwd: await tempDir("specbound-out-"), env: await testEnv() });
+    await main(["check", "-C", admin().dir, "--base", "main", "--markdown", "summary.md"], io);
+    const text = await readFile(join(io.cwd, "summary.md"), "utf8");
+    expect(text.startsWith("## specbound:")).toBe(true);
   });
 
   it("an unwritable output path exits 2 and writes nothing", async () => {
-    const repo = await basicRepo();
-    const io = memoryIO({ cwd: repo.dir, env: await testEnv() });
-    expect(
-      await main(["check", "--json", "out.json", "--sarif", "missing/dir/out.sarif"], io),
-    ).toBe(2);
+    const io = memoryIO({ cwd: await tempDir("specbound-out-"), env: await testEnv() });
+    const argv = ["check", "-C", basic().dir, "--json", "out.json"];
+    expect(await main([...argv, "--sarif", "missing/dir/out.sarif"], io)).toBe(2);
     expect(existsSync(join(io.cwd, "out.json"))).toBe(false);
     expect(io.err()).toBe("error: cannot write missing/dir/out.sarif: directory does not exist\n");
     expect(io.out()).toBe("");
   });
 
   it("two outputs on stdout are a usage error", async () => {
-    const repo = await basicRepo();
-    const io = memoryIO({ cwd: repo.dir, env: await testEnv() });
-    expect(
-      await main(["check", "--json", "-", "--markdown", "-", "--sarif", "out.sarif"], io),
-    ).toBe(2);
+    const io = memoryIO({ cwd: await tempDir("specbound-out-"), env: await testEnv() });
+    const argv = ["check", "-C", basic().dir, "--json", "-", "--markdown", "-"];
+    expect(await main([...argv, "--sarif", "out.sarif"], io)).toBe(2);
     expect(io.err()).toBe(
       "error: only one of --json, --sarif and --markdown can write to stdout\n",
     );
     expect(io.out()).toBe("");
-    expect(existsSync(join(repo.dir, "out.sarif"))).toBe(false);
+    expect(existsSync(join(io.cwd, "out.sarif"))).toBe(false);
   });
 
   it("outputs are written when the check blocks", async () => {
-    const repo = await basicRepo();
-    const io = memoryIO({ cwd: repo.dir, env: await testEnv() });
-    expect(await main(["check", "--json", "out.json"], io)).toBe(1);
-    expect(existsSync(join(repo.dir, "out.json"))).toBe(true);
+    const io = memoryIO({ cwd: await tempDir("specbound-out-"), env: await testEnv() });
+    expect(await main(["check", "-C", basic().dir, "--json", "out.json"], io)).toBe(1);
+    expect(existsSync(join(io.cwd, "out.json"))).toBe(true);
+  });
+
+  it("a configuration file outside the repository is a usage error", async () => {
+    const io = memoryIO({ cwd: await tempDir("specbound-out-"), env: await testEnv() });
+    expect(await main(["check", "-C", basic().dir, "-c", "specbound.yaml"], io)).toBe(2);
+    expect(io.err()).toBe("error: configuration file specbound.yaml is outside the repository\n");
   });
 });
