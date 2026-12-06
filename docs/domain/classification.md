@@ -62,3 +62,9 @@ flowchart TD
   `--gate none`.
 - **Accepted** applies at the head only: removing a deviation turns the base
   state "accepted" into a head violation, which is `new`.
+- **New unassessable part:** a part that is new at the head and cannot be
+  assessed (for example a new spec that does not parse) is coverage loss. It
+  blocks, because a change must not add specs that escape assessment.
+- **Base findings inside a head unassessable area** are left out of the
+  classification (neither `fixed` nor `removed`); the area is reported as
+  coverage loss instead.

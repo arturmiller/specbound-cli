@@ -60,6 +60,22 @@ describe("assess", () => {
     expect(a.notices).toEqual([]);
   });
 
+  it("lists every subject", async () => {
+    const a = await assess({
+      snapshot: fixtureSnapshot("repos/basic"),
+      catalogs: [basicCatalog],
+      specs: null,
+    });
+    expect(a.subjects.map((s) => s.selector)).toEqual([
+      "doc:api/openapi.yaml",
+      "GET /users",
+      "POST /users",
+      "GET /health",
+      "schema:User",
+      "schema:Error",
+    ]);
+  });
+
   it("assessment is deterministic", async () => {
     const input = {
       snapshot: fixtureSnapshot("repos/basic"),

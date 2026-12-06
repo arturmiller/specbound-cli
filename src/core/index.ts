@@ -1,5 +1,5 @@
 export type { Failure, Reason } from "./assertions/engine.js";
-export type { Assessment, SpecSummary } from "./assessment/assess.js";
+export type { Assessment, SpecSummary, SubjectRef } from "./assessment/assess.js";
 export { assess } from "./assessment/assess.js";
 export type { Deviation } from "./assessment/deviations.js";
 export type { Determination, Evaluation } from "./assessment/evaluate.js";
@@ -10,6 +10,8 @@ export type { CatalogRevision, Control, Severity } from "./catalogs/model.js";
 export type { CatalogSource } from "./catalogs/source.js";
 export { parseCatalogSource } from "./catalogs/source.js";
 export { CatalogStore, defaultCacheDir } from "./catalogs/store.js";
+export type { Classification, ClassifiedFinding, Comparison } from "./comparison/compare.js";
+export { compare } from "./comparison/compare.js";
 export type { Config, UndeterminedPolicy } from "./config/config.js";
 export { readConfig } from "./config/config.js";
 export { DocumentError } from "./documents/load.js";

@@ -3,7 +3,7 @@ import type { Notice } from "../notices.js";
 import type { RevisionSnapshot } from "../revision/snapshot.js";
 import { discoverSpecs, type SpecProblem } from "../specs/discover.js";
 import { RefResolver } from "../specs/refs.js";
-import { buildSubjects } from "../specs/subjects.js";
+import { buildSubjects, type SubjectKind } from "../specs/subjects.js";
 import { applyDeviations, type Deviation, parseDeviations } from "./deviations.js";
 import { type Evaluation, evaluateControl } from "./evaluate.js";
 import { deriveFindings, type Finding } from "./findings.js";
@@ -16,6 +16,15 @@ export interface SpecSummary {
   schemas: number;
 }
 
+/** A built subject, without its observations. */
+export interface SubjectRef {
+  kind: SubjectKind;
+  spec: string;
+  pointer: string;
+  selector: string;
+  line: number;
+}
+
 export interface Assessment {
   revision: string;
   catalogs: CatalogRevision[];
@@ -24,6 +33,8 @@ export interface Assessment {
   missingSpecs: string[];
   evaluations: Evaluation[];
   findings: Finding[];
+  /** Every subject built, in build order. */
+  subjects: SubjectRef[];
   notices: Notice[];
 }
 
@@ -61,6 +72,7 @@ export async function assess(input: {
   const unassessable: SpecProblem[] = [...discovery.unassessable];
   const evaluations: Evaluation[] = [];
   const findings: Finding[] = [];
+  const subjects: SubjectRef[] = [];
   const notices: Notice[] = [...discovery.notices];
 
   for (const spec of discovery.specs) {
@@ -71,6 +83,13 @@ export async function assess(input: {
     const specFindings: Finding[] = [];
     const deviations: Deviation[] = [];
     for (const subject of built.subjects) {
+      subjects.push({
+        kind: subject.kind,
+        spec: subject.spec,
+        pointer: subject.pointer,
+        selector: subject.selector,
+        line: subject.line,
+      });
       for (const catalog of catalogs) {
         for (const control of catalog.controls) {
           const evaluation = evaluateControl(catalog, control, subject);
@@ -105,6 +124,7 @@ export async function assess(input: {
     missingSpecs: discovery.missing,
     evaluations,
     findings,
+    subjects,
     notices,
   };
 }

@@ -47,6 +47,7 @@ const assessment: Assessment = {
   missingSpecs: [],
   evaluations: [],
   findings: [failError, failWarning, failAccepted, undetermined, undeterminedAccepted],
+  subjects: [],
   notices: [],
 };
 
