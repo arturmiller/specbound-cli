@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, rename, rm, stat } from "node:fs/promises";
 import { join, posix, win32 } from "node:path";
 import { SpecboundError } from "../errors.js";
-import { GitError, readCommit, runGit } from "../revision/git.js";
+import { GitError, GitNotFoundError, readCommit, runGit } from "../revision/git.js";
 import { narrowSnapshot, type RevisionSnapshot } from "../revision/snapshot.js";
 import { type CatalogSource, isFullSha } from "./source.js";
 
@@ -109,6 +109,7 @@ export class CatalogStore {
   }
 
   private fetchError(source: CatalogSource, error: unknown): SpecboundError {
+    if (error instanceof GitNotFoundError) return error;
     return new SpecboundError(
       "config",
       `cannot fetch catalog ${source.display}: ${gitMessage(error)}`,

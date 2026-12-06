@@ -46,7 +46,10 @@ async function repositoryRoot(cwd: string, repo: string | undefined): Promise<st
   try {
     return await gitRoot(resolve(cwd, repo ?? "."));
   } catch (error) {
-    if (error instanceof SpecboundError) {
+    if (
+      error instanceof SpecboundError &&
+      /^(not a git repository|directory does not exist):/.test(error.message)
+    ) {
       throw new SpecboundError(
         "usage",
         error.message,

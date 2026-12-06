@@ -130,6 +130,20 @@ describe("CatalogStore", () => {
     expect(await readdir(join(cacheDir, "catalogs")).catch(() => [])).toEqual([]);
   });
 
+  it("a missing git binary is not a fetch failure", async () => {
+    const { catalog, commit, make } = await setup();
+    const path = process.env.PATH;
+    process.env.PATH = await tempDir();
+    try {
+      await expect(make().fetch(fileSource(catalog.dir, commit))).rejects.toMatchObject({
+        kind: "usage",
+        message: "git is not installed or not on PATH",
+      });
+    } finally {
+      process.env.PATH = path;
+    }
+  });
+
   it("git never prompts", async () => {
     const { catalog, commit, make } = await setup();
     gitCalls.length = 0;
