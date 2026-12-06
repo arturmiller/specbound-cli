@@ -188,7 +188,8 @@ function singleVerdict(report: Report, c: Colors): string {
   const { violations, undetermined } = counts;
   // Under --gate all the head's problems block whether or not the base could assess them.
   const unassessable = counts.unassessable + counts.loss;
-  if (violations + undetermined + unassessable === 0) return c.green("ok: nothing blocks");
+  // Whether anything blocks comes from the report's outcome, which the exit code follows.
+  if (!report.outcome.blocked) return c.green("ok: nothing blocks");
   const parts: string[] = [];
   if (violations > 0) parts.push(plural(violations, "violation"));
   if (undetermined + unassessable > 0) parts.push(undeterminedCounts(undetermined, unassessable));
@@ -202,7 +203,8 @@ function comparisonVerdict(report: Report, c: Colors): string {
   if (loss > 0) parts.push(`${loss} coverage loss`);
   if (undetermined > 0) parts.push(`${undetermined} new undetermined`);
   if (unassessable > 0) parts.push(`${unassessable} unassessable`);
-  return parts.length === 0 ? c.green("ok: nothing blocks") : c.red(`blocked: ${parts.join(", ")}`);
+  if (!report.outcome.blocked) return c.green("ok: nothing blocks");
+  return c.red(`blocked: ${parts.join(", ")}`);
 }
 
 interface BodyOptions {
@@ -283,7 +285,7 @@ function comparisonBody(report: Report, c: Colors, options: BodyOptions): string
   if (fixed.length > 0) {
     paragraphs.push(["fixed", ...fixed.flatMap((finding) => findingHead(finding, c))]);
   }
-  if (options.show === "all" && existing.length > 0) {
+  if ((options.show === "all" || report.gate === "all") && existing.length > 0) {
     paragraphs.push(["existing"]);
     for (const finding of existing) paragraphs.push(findingBlock(finding, c, options.quiet));
   }

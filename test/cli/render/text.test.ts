@@ -107,33 +107,46 @@ const headAssessment = assessment("working-tree", {
   unassessable: [{ path: "api/other.yaml", pointer: "", explanation: "cannot be read" }],
 });
 
+function gateOf(
+  gate: "new" | "all" | "none",
+  base: Assessment | null,
+  head: Assessment,
+): Partial<RunInput> {
+  const comparison = base === null ? null : compare(base, head);
+  return { gate, decision: decideGate({ head, comparison }, gate, "warn") };
+}
+
 function comparisonText(show: "new" | "all" = "new"): string {
   const base = assessment(BASE_SHA, baseAssessment);
   const report = buildReport(run(headAssessment, base));
   return renderText({ report, color: false, show });
 }
 
+function textOf(report: ReturnType<typeof buildReport>, show: "new" | "all" = "new"): string {
+  return renderText({ report, color: false, show, verbose: true });
+}
+
+function lastLine(text: string): string | undefined {
+  return text.trimEnd().split("\n").at(-1);
+}
+
 describe("renderText", () => {
   it("comparison output lists new, coverage loss, removed and fixed in order", () => {
-    const text = comparisonText();
-    const order = [
+    const lines = comparisonText().split("\n");
+    const headers = [
       "specbound 0.1.0 · base 4e1a2b3 (merge-base with main) · head: working tree",
-      "✗ 1 new violation\n",
-      "  OP-001  Title of OP-001",
-      "    fix: Add an operationId.",
-      "✗ 1 coverage loss\n  api/other.yaml: cannot be read",
-      "removed\n  GET /legacy",
-      "api/openapi.yaml:40",
-      "fixed\n  OP-009",
+      "✗ 1 new violation",
+      "✗ 1 coverage loss",
+      "removed",
+      "fixed",
       "✓ 1 fixed · 1 existing · 0 accepted · 1 removed · notices 0",
-      "blocked: 1 new violation, 1 coverage loss\n",
+      "blocked: 1 new violation, 1 coverage loss",
     ];
-    let at = -1;
-    for (const part of order) {
-      const next = text.indexOf(part);
-      expect(next, part).toBeGreaterThan(at);
-      at = next;
-    }
+    expect(lines.filter((line) => headers.includes(line))).toEqual(headers);
+    expect(lines).toContain("  api/other.yaml: cannot be read");
+    expect(lines).toContain("    fix: Add an operationId.");
+    expect(lines).toContain(`${"  GET /legacy".padEnd(50)}api/openapi.yaml:40`);
+    expect(lines.at(-2)).toBe("blocked: 1 new violation, 1 coverage loss");
   });
 
   it("debt is a count unless --show all", () => {
@@ -145,18 +158,112 @@ describe("renderText", () => {
 
   it("gate all with a comparison words the verdict as violations, not new ones", () => {
     const base = assessment(BASE_SHA, baseAssessment);
-    const report = buildReport(
-      run(headAssessment, base, {
-        gate: "all",
-        decision: decideGate(
-          { head: headAssessment, comparison: compare(base, headAssessment) },
-          "all",
-          "warn",
-        ),
-      }),
+    const report = buildReport(run(headAssessment, base, gateOf("all", base, headAssessment)));
+    expect(lastLine(renderText({ report, color: false, show: "new" }))).toBe(
+      "blocked: 2 violations, 1 unassessable",
     );
-    const lines = renderText({ report, color: false, show: "new" }).trimEnd().split("\n");
-    expect(lines.at(-1)).toBe("blocked: 2 violations, 1 unassessable");
+  });
+
+  it("gate all lists blocking existing debt without --show all", () => {
+    const base = assessment(BASE_SHA, baseAssessment);
+    const report = buildReport(run(headAssessment, base, gateOf("all", base, headAssessment)));
+    const text = renderText({ report, color: false, show: "new" });
+    expect(text).toContain("existing\n\n  OP-005  Title of OP-005");
+  });
+
+  it("the verdict says blocked exactly when the report says so", () => {
+    const base = assessment(BASE_SHA, baseAssessment);
+    const clean = assessment("working-tree", {});
+    const cases: RunInput[] = [
+      run(headAssessment, base, gateOf("new", base, headAssessment)),
+      run(headAssessment, base, gateOf("all", base, headAssessment)),
+      run(headAssessment, base, gateOf("none", base, headAssessment)),
+      run(headAssessment, null, gateOf("all", null, headAssessment)),
+      run(headAssessment, null, gateOf("none", null, headAssessment)),
+      run(headAssessment, null, { ...gateOf("none", null, headAssessment), adoption: true }),
+      run(clean, base, gateOf("new", base, clean)),
+      run(clean, null, gateOf("all", null, clean)),
+    ];
+    const outcomes = new Set<boolean>();
+    for (const input of cases) {
+      const report = buildReport(input);
+      outcomes.add(report.outcome.blocked);
+      const last = lastLine(renderText({ report, color: false, show: "new" }));
+      expect(last?.startsWith("blocked:"), `${input.gate} ${last}`).toBe(report.outcome.blocked);
+      if (!report.outcome.blocked) expect(last).toBe("ok: nothing blocks");
+    }
+    expect(outcomes).toEqual(new Set([true, false]));
+  });
+
+  it("renders new and previously undetermined findings", () => {
+    const baseA = assessment(BASE_SHA, {
+      findings: [finding("OP-007", { reason: "undetermined", explanation: "was unclear" })],
+    });
+    const headA = assessment("working-tree", {
+      findings: [
+        finding("OP-007", { explanation: "now a violation" }),
+        finding("OP-008", { reason: "undetermined", explanation: "cannot tell" }),
+      ],
+    });
+    const comparison = compare(baseA, headA);
+    const report = buildReport({
+      ...run(headA, baseA),
+      decision: decideGate({ head: headA, comparison }, "new", "fail"),
+      undetermined: "fail",
+    });
+    const lines = textOf(report).split("\n");
+    const newAt = lines.indexOf("! 1 new undetermined");
+    const previouslyAt = lines.indexOf("! 1 previously undetermined, now a violation");
+    expect(newAt).toBeGreaterThan(-1);
+    expect(previouslyAt).toBeGreaterThan(newAt);
+    expect(lines.slice(newAt, previouslyAt)).toContain(
+      `${"  OP-008  Title of OP-008".padEnd(69)}error`,
+    );
+    expect(lines.slice(newAt, previouslyAt)).toContain("    cannot tell");
+    expect(lines.slice(previouslyAt)).toContain(`${"  OP-007  Title of OP-007".padEnd(69)}error`);
+    expect(lines.slice(previouslyAt)).toContain("    now a violation");
+    expect(lines.at(-2)).toBe("blocked: 1 new undetermined");
+  });
+
+  it("escapes control characters from the repository and the refs", () => {
+    const esc = "\u001b[2J";
+    const baseA = assessment(BASE_SHA, {
+      findings: [
+        finding("OP-009", {
+          subject: { ...USERS, selector: `GET /a${esc}` },
+          location: { path: `api/${esc}.yaml`, line: 3 },
+        }),
+      ],
+      subjects: [USERS, { ...LEGACY, selector: `GET /gone${esc}`, spec: `api/${esc}.yaml` }],
+    });
+    const headA = assessment("working-tree", {
+      unassessable: [{ path: "api/other.yaml", pointer: "", explanation: `bad${esc}` }],
+    });
+    const report = buildReport({
+      ...run(headA, baseA),
+      base: { assessment: baseA, ref: `ma${esc}in`, mergeBase: true },
+    });
+    const text = textOf(report, "all");
+    expect(text).not.toContain("\u001b");
+    expect(text).toContain("fixed\n  OP-009");
+    expect(text).toContain("GET /gone\\u001b[2J");
+    expect(text).toContain("GET /a\\u001b[2J");
+    expect(text).toContain("api/\\u001b[2J.yaml:3");
+    expect(text).toContain("bad\\u001b[2J");
+    expect(text).toContain("merge-base with ma\\u001b[2Jin");
+  });
+
+  it("labels the base commit and the head ref", () => {
+    const base = assessment(BASE_SHA, baseAssessment);
+    const head = assessment("a".repeat(40), {});
+    const report = buildReport({
+      ...run(head, base),
+      head: { assessment: head, ref: "feature" },
+      base: { assessment: base, ref: BASE_SHA, mergeBase: false },
+    });
+    expect(textOf(report).split("\n")[0]).toBe(
+      "specbound 0.1.0 · base 4e1a2b3 · head: aaaaaaa (feature)",
+    );
   });
 
   it("adoption mode says so on the first line", () => {
