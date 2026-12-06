@@ -120,10 +120,12 @@ function comparisonSections(report: Report): { heading: string; blocks: string[]
 }
 
 function singleSections(report: Report): { heading: string; blocks: string[] } {
-  const open = report.findings.filter((finding) => finding.deviation === null);
+  // In adoption mode the report also holds the base's fixed findings; only the head's are listed.
+  const head = report.findings.filter((finding) => finding.at === "head");
+  const open = head.filter((finding) => finding.deviation === null);
   const violations = open.filter((finding) => finding.determination.reason === "fail");
   const undetermined = open.filter((finding) => finding.determination.reason === "undetermined");
-  const accepted = report.findings.filter((finding) => finding.deviation !== null);
+  const accepted = head.filter((finding) => finding.deviation !== null);
   return {
     heading: violations.length === 0 ? "No violations" : plural(violations.length, "violation"),
     blocks: [

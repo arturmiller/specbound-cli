@@ -266,6 +266,16 @@ describe("renderText", () => {
     );
   });
 
+  it("adoption mode lists only the head's findings", () => {
+    const base = assessment(BASE_SHA, { findings: [finding("OP-009")] });
+    const head = assessment("working-tree", { findings: [finding("OP-001")] });
+    const report = buildReport(run(head, base, { adoption: true, gate: "none" }));
+    expect(report.findings.some((item) => item.classification === "fixed")).toBe(true);
+    const text = renderText({ report, color: false, show: "new" });
+    expect(text).toContain("✗ 1 violation (1 error, 0 warning)");
+    expect(text).not.toContain("OP-009");
+  });
+
   it("adoption mode says so on the first line", () => {
     const report = buildReport(run(headAssessment, null, { adoption: true }));
     const text = renderText({ report, color: false, show: "new" });

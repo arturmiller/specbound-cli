@@ -214,8 +214,10 @@ interface BodyOptions {
 }
 
 function singleBody(report: Report, c: Colors, options: BodyOptions): string[][] {
-  const open = report.findings.filter((finding) => finding.deviation === null);
-  const accepted = report.findings.filter((finding) => finding.deviation !== null);
+  // In adoption mode the report also holds the base's fixed findings; only the head's are listed.
+  const head = report.findings.filter((finding) => finding.at === "head");
+  const open = head.filter((finding) => finding.deviation === null);
+  const accepted = head.filter((finding) => finding.deviation !== null);
   const violations = open.filter((finding) => finding.determination.reason === "fail");
   const undetermined = open.filter((finding) => finding.determination.reason === "undetermined");
   const paragraphs: string[][] = [];

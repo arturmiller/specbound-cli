@@ -216,6 +216,16 @@ describe("renderMarkdown", () => {
     expect(out).toContain("api/other\\.yaml: cannot be read");
   });
 
+  it("adoption mode lists only the head's findings", () => {
+    const head = assessment("working-tree", { findings: [finding("OP-001")] });
+    const base = assessment(BASE_SHA, { findings: [finding("OP-009")] });
+    const report = buildReport(run(head, base, { adoption: true, gate: "none" }));
+    expect(report.findings.some((item) => item.classification === "fixed")).toBe(true);
+    const out = renderMarkdown(report);
+    expect(out).toContain("### Violations (1)");
+    expect(out).not.toContain("OP-009");
+  });
+
   it("adoption mode heading", () => {
     const head = assessment("working-tree", { findings: [finding("OP-001")] });
     const base = assessment(BASE_SHA, {});
