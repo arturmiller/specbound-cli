@@ -19,6 +19,15 @@ describe("normalizeRemoteUrl", () => {
     expect(normalizeRemoteUrl("https://u:p@h.example/r")).toBe("https://h.example/r");
   });
 
+  it.each(["user:pass@host.example:o/r.git", "u:p@host.example:o/r.git"])(
+    "scp-like credentials %s never survive",
+    (url) => {
+      const out = normalizeRemoteUrl(url);
+      expect(out).toBe("https://host.example/o/r");
+      expect(out).not.toMatch(/pass|user|u:p/);
+    },
+  );
+
   it.each(["/home/me/repo", "C:\repo", "file:///tmp/repo", "../other"])(
     "local remote %s gives null",
     (url) => {

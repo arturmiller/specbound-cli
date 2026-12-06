@@ -17,7 +17,7 @@ export function normalizeRemoteUrl(url: string): string | null {
     path = parsed.pathname;
   } else {
     // scp-like: [user@]host:path (not a drive letter, not a URL with a scheme)
-    const scp = /^(?:[^@/:]+@)?([^@/:]{2,}):(?!\/\/)(.+)$/.exec(trimmed);
+    const scp = /^(?:[^@/]*@)?([^@/:]{2,}):(?!\/\/)(.+)$/.exec(trimmed);
     if (scp === null) return null;
     host = scp[1] ?? "";
     path = scp[2] ?? "";
