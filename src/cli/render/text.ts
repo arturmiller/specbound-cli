@@ -184,7 +184,10 @@ function blockingCounts(report: Report): {
 }
 
 function singleVerdict(report: Report, c: Colors): string {
-  const { violations, undetermined, unassessable } = blockingCounts(report);
+  const counts = blockingCounts(report);
+  const { violations, undetermined } = counts;
+  // Under --gate all the head's problems block whether or not the base could assess them.
+  const unassessable = counts.unassessable + counts.loss;
   if (violations + undetermined + unassessable === 0) return c.green("ok: nothing blocks");
   const parts: string[] = [];
   if (violations > 0) parts.push(plural(violations, "violation"));
@@ -314,6 +317,8 @@ export function renderText(input: TextInput): string {
   if (report.base === null && !report.adoption && violated) {
     paragraphs.push(["tip: run with --base <branch> to see only what your change introduces"]);
   }
-  paragraphs.push([comparing ? comparisonVerdict(report, c) : singleVerdict(report, c)]);
+  paragraphs.push([
+    comparing && report.gate === "new" ? comparisonVerdict(report, c) : singleVerdict(report, c),
+  ]);
   return `${paragraphs.map((lines) => lines.join("\n")).join("\n\n")}\n`;
 }

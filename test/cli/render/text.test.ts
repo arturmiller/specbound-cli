@@ -143,6 +143,22 @@ describe("renderText", () => {
     expect(all.indexOf("fixed\n")).toBeLessThan(all.indexOf("existing\n"));
   });
 
+  it("gate all with a comparison words the verdict as violations, not new ones", () => {
+    const base = assessment(BASE_SHA, baseAssessment);
+    const report = buildReport(
+      run(headAssessment, base, {
+        gate: "all",
+        decision: decideGate(
+          { head: headAssessment, comparison: compare(base, headAssessment) },
+          "all",
+          "warn",
+        ),
+      }),
+    );
+    const lines = renderText({ report, color: false, show: "new" }).trimEnd().split("\n");
+    expect(lines.at(-1)).toBe("blocked: 2 violations, 1 unassessable");
+  });
+
   it("adoption mode says so on the first line", () => {
     const report = buildReport(run(headAssessment, null, { adoption: true }));
     const text = renderText({ report, color: false, show: "new" });
