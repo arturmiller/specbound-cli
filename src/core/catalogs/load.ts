@@ -17,19 +17,24 @@ type RawControl = Omit<Control, "severity" | "appliesTo"> & {
   appliesTo: { kind: string; labels?: Record<string, string> };
 };
 
+function invalid(source: string, detail: string): SpecboundError {
+  return new SpecboundError("config", `invalid catalog ${source}: ${detail}`);
+}
+
 async function readValidated<T>(
   snapshot: RevisionSnapshot,
+  source: string,
   path: string,
   contract: "catalog" | "control",
 ): Promise<T> {
   const bytes = await snapshot.read(path);
   if (bytes === undefined) {
-    throw new Error(`${path} does not exist`);
+    throw invalid(source, `${path} does not exist`);
   }
   const value = loadDocument(path, bytes).value;
   const errors = validateContract(contract, value);
   if (errors.length > 0) {
-    throw new Error(`${path}: ${errors.join("; ")}`);
+    throw invalid(source, `${path}: ${errors.join("; ")}`);
   }
   return value as T;
 }
@@ -38,20 +43,23 @@ async function load(
   snapshot: RevisionSnapshot,
   from: { source: string; commit: string | null },
 ): Promise<CatalogRevision> {
-  const manifest = await readValidated<RawCatalog>(snapshot, CATALOG_FILE, "catalog");
+  const manifest = await readValidated<RawCatalog>(snapshot, from.source, CATALOG_FILE, "catalog");
   const capabilities = manifest.requiresCapabilities;
   const controls: Control[] = [];
   const ids = new Set<string>();
   for (const path of manifest.controls) {
     if (!(path.startsWith("controls/") && /\.ya?ml$/.test(path) && isSafeRepoPath(path))) {
-      throw new Error(`invalid control path ${path}`);
+      throw invalid(from.source, `invalid control path ${path}`);
     }
-    const raw = await readValidated<RawControl>(snapshot, path, "control");
+    const raw = await readValidated<RawControl>(snapshot, from.source, path, "control");
     if (ids.has(raw.id)) {
-      throw new Error(`duplicate control id ${raw.id}`);
+      throw invalid(from.source, `duplicate control id ${raw.id}`);
     }
     if (!capabilities.includes(raw.capability)) {
-      throw new Error(`control ${raw.id} requires undeclared capability ${raw.capability}`);
+      throw invalid(
+        from.source,
+        `control ${raw.id} requires undeclared capability ${raw.capability}`,
+      );
     }
     ids.add(raw.id);
     controls.push({
@@ -78,11 +86,8 @@ export async function loadCatalog(
   try {
     return await load(snapshot, from);
   } catch (error) {
-    if (error instanceof SpecboundError) {
-      throw error;
-    }
-    if (error instanceof DocumentError || error instanceof Error) {
-      throw new SpecboundError("config", `invalid catalog ${from.source}: ${error.message}`);
+    if (error instanceof DocumentError) {
+      throw invalid(from.source, error.message);
     }
     throw error;
   }

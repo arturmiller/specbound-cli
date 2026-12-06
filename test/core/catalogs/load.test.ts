@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadCatalog } from "../../../src/core/catalogs/load.js";
 import { CONTRACTS_DIR, validateContract } from "../../../src/core/contracts/validate.js";
+import { SpecboundError } from "../../../src/core/errors.js";
 import { editedFixture, fixtureSnapshot } from "../../helpers/fixtures.js";
 
 const from = { source: "path:./catalogs/basic", commit: null };
@@ -80,6 +81,14 @@ describe("loadCatalog", () => {
   it("rejects a snapshot without catalog.yaml", async () => {
     const empty = { id: "x", paths: () => [], read: async () => undefined };
     await expect(loadCatalog(empty, from)).rejects.toMatchObject({ kind: "config" });
+  });
+
+  it("lets unexpected errors escape instead of reporting an invalid catalog", async () => {
+    const failure = new Error("disk failure");
+    const broken = { id: "x", paths: () => [], read: () => Promise.reject(failure) };
+    const error = await loadCatalog(broken, from).catch((e: unknown) => e);
+    expect(error).toBe(failure);
+    expect(error).not.toBeInstanceOf(SpecboundError);
   });
 
   it("keeps unknown operators so they can evaluate to undetermined", async () => {
