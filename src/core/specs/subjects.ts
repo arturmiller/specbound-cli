@@ -1,6 +1,6 @@
 import { EXTENSION_KEY } from "../../names.js";
-import { isUnresolvedMarker } from "../assertions/engine.js";
 import { type JsonValue, joinPointer } from "../json.js";
+import { isUnresolvedMarker, markerExplanation } from "../markers.js";
 import type { Notice } from "../notices.js";
 import type { SpecFile, SpecProblem } from "./discover.js";
 import { buildDocumentObservation } from "./observations/document.js";
@@ -49,11 +49,6 @@ interface Context {
 
 function problem(context: Context, pointer: string, explanation: string): void {
   context.result.unassessable.push({ path: context.spec.path, pointer, explanation });
-}
-
-function unresolvedExplanation(marker: JsonValue): string {
-  const { $unresolved, cause } = asObject(marker);
-  return `reference ${String($unresolved)} is not resolved (${String(cause)})`;
 }
 
 function resolve(context: Context, value: JsonValue, pointer: string): Promise<JsonValue> {
@@ -173,7 +168,7 @@ async function addOperations(context: Context): Promise<void> {
     const referenced = isObject(raw) && Object.hasOwn(raw, "$ref");
     const item = referenced ? await resolve(context, raw, pointer) : raw;
     if (isUnresolvedMarker(item)) {
-      problem(context, pointer, unresolvedExplanation(item));
+      problem(context, pointer, markerExplanation(item));
       continue;
     }
     if (!isObject(item)) {
@@ -189,7 +184,7 @@ async function addOperations(context: Context): Promise<void> {
         ? entry.value
         : await resolve(context, entry.value, entry.pointer);
       if (isUnresolvedMarker(operation)) {
-        problem(context, entry.pointer, unresolvedExplanation(operation));
+        problem(context, entry.pointer, markerExplanation(operation));
         continue;
       }
       if (!isObject(operation)) {

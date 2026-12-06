@@ -1,5 +1,5 @@
-import { isUnresolvedMarker } from "../../assertions/engine.js";
 import type { JsonValue } from "../../json.js";
+import { invalidMarker, isMarker } from "../../markers.js";
 import {
   asObject,
   element,
@@ -10,7 +10,10 @@ import {
   type Location,
   listFromArray,
   listFromMap,
+  mapField,
   pick,
+  plainList,
+  unexpected,
   uniqueKeys,
   withDefault,
 } from "./shared.js";
@@ -42,8 +45,7 @@ function parameterIdentity(value: JsonValue): string | undefined {
     : undefined;
 }
 
-function parameter(value: JsonValue): JsonObject {
-  const source = asObject(value);
+function parameter(source: JsonObject): JsonObject {
   return {
     ...pick(source, ["name", "in"]),
     required: source.in === "path" ? true : withDefault(source.required, false),
@@ -56,16 +58,17 @@ function parameter(value: JsonValue): JsonObject {
 /** Path-level parameters merged with the operation's own; the operation wins on equal `in` and `name`. */
 function parameters(input: OperationInput): JsonValue {
   const own = input.operation.parameters;
+  const ownLocation = input.location.child("parameters");
   const inherited = input.pathParameters;
   if (own !== undefined && !Array.isArray(own)) {
-    return own;
+    return unexpected(own, ownLocation, "list");
   }
   if (inherited !== undefined && !Array.isArray(inherited)) {
-    return inherited;
+    return unexpected(inherited, input.pathParametersLocation, "list");
   }
   const ownEntries: Written[] = (own ?? []).map((value, index) => ({
     value,
-    location: input.location.child("parameters").child(index),
+    location: ownLocation.child(index),
   }));
   const overridden = new Set(ownEntries.map((entry) => parameterIdentity(entry.value)));
   const inheritedEntries: Written[] = (inherited ?? [])
@@ -86,74 +89,88 @@ function parameters(input: OperationInput): JsonValue {
   );
 }
 
-/** One element per media type that has a schema. */
+/**
+ * One element per media type that has a schema. A media type that is not a map is kept, with an
+ * invalid marker as its schema.
+ */
 function contentSchemas(content: JsonValue | undefined, location: Location): JsonValue {
-  if (content === undefined) {
-    return [];
-  }
-  if (!isObject(content) || isUnresolvedMarker(content)) {
-    return content;
+  if (!isObject(content) || isMarker(content)) {
+    return unexpected(content, location, "map");
   }
   const schemas: JsonObject[] = [];
   for (const [contentType, media] of Object.entries(content)) {
+    const key = `content:${contentType}`;
     const at = location.child(contentType);
-    if (isUnresolvedMarker(media)) {
-      schemas.push(element(`content:${contentType}`, at, media, () => ({})));
-    } else if (isObject(media) && Object.hasOwn(media, "schema")) {
-      schemas.push(
-        element(`content:${contentType}`, at.child("schema"), media, () => ({
-          contentType,
-          schema: media.schema as JsonValue,
-        })),
-      );
+    if (isMarker(media)) {
+      schemas.push(element(key, at, media, () => ({})));
+    } else if (!isObject(media)) {
+      schemas.push({
+        $key: key,
+        $pointer: at.pointer,
+        contentType,
+        schema: invalidMarker(at.pointer, "map", media),
+      });
+    } else if (Object.hasOwn(media, "schema")) {
+      schemas.push({
+        $key: key,
+        $pointer: at.child("schema").pointer,
+        contentType,
+        schema: media.schema as JsonValue,
+      });
     }
   }
   return uniqueKeys(schemas);
 }
 
 function requestBody(value: JsonValue, location: Location): JsonValue {
-  if (!isObject(value) || isUnresolvedMarker(value)) {
-    return value;
-  }
-  return {
-    required: withDefault(value.required, false),
-    ...pick(value, ["description"]),
-    contentTypes: keysOf(value.content),
-    schemas: contentSchemas(value.content, location.child("content")),
-  };
+  return mapField(value, location, (body) => ({
+    required: withDefault(body.required, false),
+    ...pick(body, ["description"]),
+    contentTypes: keysOf(body.content, location.child("content")),
+    schemas: contentSchemas(body.content, location.child("content")),
+  }));
 }
 
 function responses(value: JsonValue | undefined, location: Location): JsonValue {
   return listFromMap(value, location, (status, item, at) =>
-    element(`response:${status}`, at, item, (resolved) => {
-      const response = asObject(resolved);
-      return {
-        status,
-        ...pick(response, ["description"]),
-        contentTypes: keysOf(response.content),
-        headers: listFromMap(response.headers, at.child("headers"), (name, header, headerAt) =>
-          element(`header:${name}`, headerAt, header, (resolvedHeader) => {
-            const source = asObject(resolvedHeader);
-            return {
-              name,
-              ...pick(source, ["description"]),
-              required: withDefault(source.required, false),
-            };
-          }),
-        ),
-      };
-    }),
+    element(`response:${status}`, at, item, (response) => ({
+      status,
+      ...pick(response, ["description"]),
+      contentTypes: keysOf(response.content, at.child("content")),
+      headers: listFromMap(response.headers, at.child("headers"), (name, header, headerAt) =>
+        element(`header:${name}`, headerAt, header, (source) => ({
+          name,
+          ...pick(source, ["description"]),
+          required: withDefault(source.required, false),
+        })),
+      ),
+    })),
   );
 }
 
-/** The security requirements that apply: the operation's own, else the global default. */
+/**
+ * The security requirements that apply: the operation's own, else the global default. If any
+ * requirement is not a map, the whole list is a marker: which security applies is then unknown.
+ */
 function security(input: OperationInput): { effectiveSecurity: JsonValue; securitySource: string } {
   const own = Object.hasOwn(input.operation, "security");
   if (!own && input.globalSecurity === undefined) {
     return { effectiveSecurity: [], securitySource: "none" };
   }
+  const securitySource = own ? "operation" : "global";
   const requirements = own ? input.operation.security : input.globalSecurity;
   const location = own ? input.location.child("security") : input.globalSecurityLocation;
+  if (Array.isArray(requirements)) {
+    for (const [index, item] of requirements.entries()) {
+      if (isMarker(item)) {
+        return { effectiveSecurity: item, securitySource };
+      }
+      if (!isObject(item)) {
+        const pointer = location.child(index).pointer;
+        return { effectiveSecurity: invalidMarker(pointer, "map", item), securitySource };
+      }
+    }
+  }
   return {
     effectiveSecurity: listFromArray(requirements, location, (item, at, index) =>
       element(`security:${index}`, at, item, (requirement) => ({
@@ -161,11 +178,11 @@ function security(input: OperationInput): { effectiveSecurity: JsonValue; securi
           $key: `scheme:${scheme}`,
           $pointer: schemeAt.pointer,
           scheme,
-          scopes: withDefault(scopes, []),
+          scopes: plainList(scopes, schemeAt),
         })),
       })),
     ),
-    securitySource: own ? "operation" : "global",
+    securitySource,
   };
 }
 
@@ -176,7 +193,7 @@ export function buildOperationObservation(input: OperationInput): JsonObject {
     method: input.method,
     path: input.path,
     ...pick(operation, ["operationId", "summary", "description"]),
-    tags: withDefault(operation.tags, []),
+    tags: plainList(operation.tags, input.location.child("tags")),
     deprecated: withDefault(operation.deprecated, false),
     parameters: parameters(input),
   };

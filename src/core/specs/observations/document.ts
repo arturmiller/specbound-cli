@@ -3,11 +3,11 @@ import {
   asObject,
   element,
   extensionsOf,
-  isObject,
   type JsonObject,
   Location,
   listFromArray,
   listFromMap,
+  mapField,
   pick,
 } from "./shared.js";
 
@@ -24,8 +24,9 @@ export function buildDocumentObservation(
   const location = Location.root(root);
   const observation: JsonObject = pick(root, ["openapi"]);
   if (Object.hasOwn(root, "info")) {
-    const info = root.info as JsonValue;
-    observation.info = isObject(info) ? pick(info, INFO_FIELDS) : info;
+    observation.info = mapField(root.info as JsonValue, location.child("info"), (info) =>
+      pick(info, INFO_FIELDS),
+    );
   }
   observation.servers = listFromArray(
     root.servers,
@@ -36,14 +37,14 @@ export function buildDocumentObservation(
         typeof url === "string" ? `server:${url}` : `server:#${index}`,
         at,
         item,
-        (value) => pick(asObject(value), ["url", "description"]),
+        (value) => pick(value, ["url", "description"]),
       );
     },
   );
   observation.tags = listFromArray(root.tags, location.child("tags"), (item, at, index) => {
     const name = asObject(item).name;
     return element(typeof name === "string" ? `tag:${name}` : `tag:#${index}`, at, item, (value) =>
-      pick(asObject(value), ["name", "description"]),
+      pick(value, ["name", "description"]),
     );
   });
   observation.securitySchemes = listFromMap(
@@ -52,7 +53,7 @@ export function buildDocumentObservation(
     (name, item, at) =>
       element(`scheme:${name}`, at, item, (value) => ({
         name,
-        ...pick(asObject(value), ["type", "scheme", "bearerFormat", "in"]),
+        ...pick(value, ["type", "scheme", "bearerFormat", "in"]),
       })),
   );
   observation.extensions = extensionsOf(root);

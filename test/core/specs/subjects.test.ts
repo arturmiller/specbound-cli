@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
+import { evaluateAssertions } from "../../../src/core/assertions/engine.js";
 import type { JsonValue } from "../../../src/core/json.js";
 import type { RevisionSnapshot } from "../../../src/core/revision/snapshot.js";
 import { discoverSpecs } from "../../../src/core/specs/discover.js";
@@ -7,7 +8,7 @@ import { buildSubjects, type Subject } from "../../../src/core/specs/subjects.js
 import { fixtureSnapshot } from "../../helpers/fixtures.js";
 import { snap } from "../../helpers/snapshot.js";
 
-type Built = Awaited<ReturnType<typeof buildSubjects>>;
+type Built = Awaited<ReturnType<typeof buildSubjects>> & { lineOf(pointer: string): number };
 
 async function buildSpec(snapshot: RevisionSnapshot, path: string | null): Promise<Built> {
   const discovery = await discoverSpecs(snapshot, path === null ? null : [path]);
@@ -15,7 +16,8 @@ async function buildSpec(snapshot: RevisionSnapshot, path: string | null): Promi
   if (spec === undefined) {
     throw new Error(`no spec discovered: ${JSON.stringify(discovery.unassessable)}`);
   }
-  return buildSubjects(spec, new RefResolver(snapshot));
+  const result = await buildSubjects(spec, new RefResolver(snapshot));
+  return { ...result, lineOf: (pointer) => spec.doc.lineOf(pointer) };
 }
 
 let built: Built;
@@ -24,6 +26,17 @@ async function build(dir: string, path: string): Promise<Built> {
   built = await buildSpec(fixtureSnapshot(dir), path);
   return built;
 }
+
+const opening = (security: string) =>
+  [
+    "openapi: 3.1.0",
+    "info: {title: t, version: '1'}",
+    "paths:",
+    "  /users:",
+    "    get:",
+    `      security: ${security}`,
+    "",
+  ].join("\n");
 
 function buildFrom(files: Record<string, string>): Promise<Built> {
   return buildSpec(snap(files), null);
@@ -113,6 +126,9 @@ describe("buildSubjects", () => {
       "/paths/~1users/get/parameters/1",
     ]);
     expect(ev.parameters[2].description).toBe("Number of items to skip");
+    expect(ev.parameters.map((p: { $pointer: string }) => built.lineOf(p.$pointer))).toEqual([
+      10, 16, 18,
+    ]);
   });
 
   it("effective security follows the global default and explicit opt-out", () => {
@@ -556,5 +572,160 @@ describe("buildSubjects", () => {
       "s.schema.json": '{"$schema": "https://json-schema.org/draft/2020-12/schema"}',
     });
     expect(untitled.subjects.map((s) => s.selector)).toEqual(["schema:s.schema.json"]);
+  });
+
+  it("wrongly shaped security never satisfies a control", async () => {
+    const securityPointer = "/paths/~1users/get/security";
+    const cases: [string, JsonValue][] = [
+      ['"bearer"', { $invalid: securityPointer, expected: "list", found: "string" }],
+      ["{bearerAuth: []}", { $invalid: securityPointer, expected: "list", found: "map" }],
+      ["[bearerAuth]", { $invalid: `${securityPointer}/0`, expected: "map", found: "string" }],
+      ["[{bearerAuth: read}]", null],
+    ];
+    for (const [security, expected] of cases) {
+      const result = await buildFrom({ "o.openapi.yaml": opening(security) });
+      const ev = observationOf("GET /users", "openapi.operation/v1", result);
+      if (expected !== null) {
+        expect(ev.effectiveSecurity).toEqual(expected);
+      }
+      const outcome = evaluateAssertions(
+        [
+          { operator: "notEmpty", path: "effectiveSecurity" },
+          {
+            operator: "every",
+            path: "effectiveSecurity",
+            assertions: [
+              { operator: "notEmpty", path: "schemes" },
+              {
+                operator: "every",
+                path: "schemes",
+                assertions: [{ operator: "notEmpty", path: "scopes" }],
+              },
+            ],
+          },
+        ],
+        ev,
+      );
+      expect([security, outcome.reason]).toEqual([security, "undetermined"]);
+    }
+    const scopes = await buildFrom({ "o.openapi.yaml": opening("[{bearerAuth: read}]") });
+    expect(
+      observationOf("GET /users", "openapi.operation/v1", scopes).effectiveSecurity[0].schemes[0]
+        .scopes,
+    ).toEqual({ $invalid: `${securityPointer}/0/bearerAuth`, expected: "list", found: "string" });
+  });
+
+  it("wrongly shaped lists and maps become invalid markers at their pointer", async () => {
+    const result = await buildFrom({
+      "o.openapi.yaml": [
+        "openapi: 3.1.0",
+        "info: x",
+        "servers: {url: 'https://a'}",
+        "tags: [users]",
+        "paths:",
+        "  /users:",
+        "    parameters: x",
+        "    get:",
+        "      tags: x",
+        "      requestBody: x",
+        "    post:",
+        "      parameters: [x]",
+        "      requestBody: {content: {application/json: x, text/plain: {schema: {type: string}}}}",
+        "      responses: {'200': x, '201': {headers: x, content: [a]}}",
+        "components:",
+        "  securitySchemes: [a]",
+        "  schemas:",
+        "    A: {required: x, properties: x}",
+        "    B: {properties: {flag: true, bad: 5}}",
+        "    C: x",
+        "",
+      ].join("\n"),
+    });
+    const invalid = (pointer: string, expected: string, found: string) => ({
+      $invalid: pointer,
+      expected,
+      found,
+    });
+    expect(observationOf("doc:o.openapi.yaml", "openapi.document/v1", result)).toMatchObject({
+      info: invalid("/info", "map", "string"),
+      servers: invalid("/servers", "list", "map"),
+      tags: [{ $key: "tag:#0", $pointer: "/tags/0", ...invalid("/tags/0", "map", "string") }],
+      securitySchemes: invalid("/components/securitySchemes", "map", "list"),
+    });
+    expect(observationOf("GET /users", "openapi.operation/v1", result)).toMatchObject({
+      tags: invalid("/paths/~1users/get/tags", "list", "string"),
+      parameters: invalid("/paths/~1users/parameters", "list", "string"),
+      requestBody: invalid("/paths/~1users/get/requestBody", "map", "string"),
+    });
+    const post = observationOf("POST /users", "openapi.operation/v1", result);
+    expect(post.parameters).toEqual(invalid("/paths/~1users/parameters", "list", "string"));
+    expect(post.requestBody.schemas).toEqual([
+      {
+        $key: "content:application/json",
+        $pointer: "/paths/~1users/post/requestBody/content/application~1json",
+        contentType: "application/json",
+        schema: invalid(
+          "/paths/~1users/post/requestBody/content/application~1json",
+          "map",
+          "string",
+        ),
+      },
+      {
+        $key: "content:text/plain",
+        $pointer: "/paths/~1users/post/requestBody/content/text~1plain/schema",
+        contentType: "text/plain",
+        schema: { type: "string" },
+      },
+    ]);
+    expect(post.responses).toEqual([
+      {
+        $key: "response:200",
+        $pointer: "/paths/~1users/post/responses/200",
+        ...invalid("/paths/~1users/post/responses/200", "map", "string"),
+      },
+      {
+        $key: "response:201",
+        $pointer: "/paths/~1users/post/responses/201",
+        status: "201",
+        contentTypes: invalid("/paths/~1users/post/responses/201/content", "map", "list"),
+        headers: invalid("/paths/~1users/post/responses/201/headers", "map", "string"),
+      },
+    ]);
+    expect(observationOf("schema:A", "openapi.schema/v1", result)).toMatchObject({
+      required: invalid("/components/schemas/A/required", "list", "string"),
+      properties: invalid("/components/schemas/A/properties", "map", "string"),
+    });
+    expect(observationOf("schema:B", "openapi.schema/v1", result).properties).toEqual([
+      {
+        $key: "property:flag",
+        $pointer: "/components/schemas/B/properties/flag",
+        name: "flag",
+        required: false,
+      },
+      {
+        $key: "property:bad",
+        $pointer: "/components/schemas/B/properties/bad",
+        ...invalid("/components/schemas/B/properties/bad", "map", "number"),
+      },
+    ]);
+    expect(observationOf("schema:C", "openapi.schema/v1", result)).toEqual(
+      invalid("/components/schemas/C", "map", "string"),
+    );
+  });
+
+  it("a parameter list entry that is not a map is kept as an invalid element", async () => {
+    const result = await buildFrom({
+      "o.openapi.yaml":
+        "openapi: 3.1.0\ninfo: {title: t, version: '1'}\npaths:\n  /a:\n    get:\n      parameters: [x]\n",
+    });
+    expect(observationOf("GET /a", "openapi.operation/v1", result).parameters).toEqual([
+      {
+        $key: "parameter:#0",
+        $pointer: "/paths/~1a/get/parameters/0",
+        $invalid: "/paths/~1a/get/parameters/0",
+        expected: "map",
+        found: "string",
+      },
+    ]);
   });
 });

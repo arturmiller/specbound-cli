@@ -1,13 +1,9 @@
 import { DocumentError, type LoadedDocument, loadDocument } from "../documents/load.js";
 import { type JsonValue, parsePointer } from "../json.js";
+import { isUnresolvedMarker, type UnresolvedCause, type UnresolvedMarker } from "../markers.js";
 import { isSafeRepoPath, type RevisionSnapshot } from "../revision/snapshot.js";
 
-export type UnresolvedCause = "remote" | "missing" | "recursive" | "invalid" | "limit";
-
-export interface UnresolvedMarker {
-  $unresolved: string;
-  cause: UnresolvedCause;
-}
+export type { UnresolvedCause, UnresolvedMarker } from "../markers.js";
 
 export interface SchemaRef {
   schemaRef: string;
@@ -85,10 +81,6 @@ function marker(ref: string, cause: UnresolvedCause): JsonValue {
 
 function isPlainObject(value: JsonValue): value is { [key: string]: JsonValue } {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isMarker(value: JsonValue): boolean {
-  return isPlainObject(value) && typeof value.$unresolved === "string";
 }
 
 function dirname(path: string): string {
@@ -249,7 +241,7 @@ export class RefResolver {
       return result;
     }
     const resolved = await this.#resolveRef(value.$ref as JsonValue, path, walk, position);
-    if (isMarker(resolved) || !isPlainObject(resolved)) {
+    if (isUnresolvedMarker(resolved) || !isPlainObject(resolved)) {
       return resolved;
     }
     return { ...resolved, ...result };

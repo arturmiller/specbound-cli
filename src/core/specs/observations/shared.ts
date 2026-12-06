@@ -1,6 +1,6 @@
 import { EXTENSION_KEY } from "../../../names.js";
-import { isUnresolvedMarker } from "../../assertions/engine.js";
 import { escapePointerSegment, type JsonValue } from "../../json.js";
+import { invalidMarker, isMarker } from "../../markers.js";
 
 export type JsonObject = { [key: string]: JsonValue };
 
@@ -78,17 +78,24 @@ export function extensionsOf(source: JsonObject): JsonObject {
   return result;
 }
 
-/** A list element: its identity and pointer, then its fields. A marker stays a marker. */
+/**
+ * A list element: its identity and pointer, then its fields. A marker stays a marker, and a value
+ * that is not a map becomes an invalid marker, so assertions on the element are undetermined.
+ */
 export function element(
   key: string,
   location: Location,
   value: JsonValue,
-  fields: (value: JsonValue) => JsonObject,
+  fields: (value: JsonObject) => JsonObject,
 ): JsonObject {
   const head: JsonObject = { $key: key, $pointer: location.pointer };
-  return isUnresolvedMarker(value)
-    ? { ...head, ...(value as JsonObject) }
-    : { ...head, ...fields(value) };
+  if (isMarker(value)) {
+    return { ...head, ...(value as JsonObject) };
+  }
+  if (!isObject(value)) {
+    return { ...head, ...(invalidMarker(location.pointer, "map", value) as JsonObject) };
+  }
+  return { ...head, ...fields(value) };
 }
 
 /** Repeated identities keep the first; later ones get `#<index>` appended. */
@@ -106,34 +113,54 @@ export function uniqueKeys(elements: JsonObject[]): JsonObject[] {
 }
 
 /**
- * A spec list as an observation list: absent is `[]`; anything that is not a list is kept as
- * written, so assertions about it are undetermined rather than satisfied.
+ * Absent is `[]`; a marker stays a marker; any other value of the wrong shape becomes an invalid
+ * marker at the field's pointer, so assertions about it are undetermined rather than satisfied.
  */
+export function unexpected(
+  value: JsonValue | undefined,
+  location: Location,
+  expected: "list" | "map",
+): JsonValue {
+  if (value === undefined) {
+    return [];
+  }
+  return isMarker(value) ? value : invalidMarker(location.pointer, expected, value);
+}
+
+/** A spec list of plain values, such as tags or scopes. */
+export function plainList(value: JsonValue | undefined, location: Location): JsonValue {
+  return Array.isArray(value) ? value : unexpected(value, location, "list");
+}
+
+/** A spec map with its fields picked by `build`; a marker or a wrong shape as in `unexpected`. */
+export function mapField(
+  value: JsonValue,
+  location: Location,
+  build: (value: JsonObject) => JsonObject,
+): JsonValue {
+  return isObject(value) && !isMarker(value) ? build(value) : unexpected(value, location, "map");
+}
+
+/** A spec list as an observation list, one element per entry. */
 export function listFromArray(
   value: JsonValue | undefined,
   location: Location,
   build: (item: JsonValue, location: Location, index: number) => JsonObject,
 ): JsonValue {
-  if (value === undefined) {
-    return [];
-  }
   if (!Array.isArray(value)) {
-    return value;
+    return unexpected(value, location, "list");
   }
   return uniqueKeys(value.map((item, index) => build(item, location.child(index), index)));
 }
 
-/** A spec map as an observation list, one element per entry; otherwise as `listFromArray`. */
+/** A spec map as an observation list, one element per entry. */
 export function listFromMap(
   value: JsonValue | undefined,
   location: Location,
   build: (name: string, item: JsonValue, location: Location) => JsonObject,
 ): JsonValue {
-  if (value === undefined) {
-    return [];
-  }
-  if (!isObject(value) || isUnresolvedMarker(value)) {
-    return value;
+  if (!isObject(value) || isMarker(value)) {
+    return unexpected(value, location, "map");
   }
   return uniqueKeys(
     Object.entries(value).map(([name, item]) => build(name, item, location.child(name))),
@@ -141,9 +168,8 @@ export function listFromMap(
 }
 
 /** The keys of a spec map, such as the content types of a `content` map. */
-export function keysOf(value: JsonValue | undefined): JsonValue {
-  if (value === undefined) {
-    return [];
-  }
-  return isObject(value) && !isUnresolvedMarker(value) ? Object.keys(value) : value;
+export function keysOf(value: JsonValue | undefined, location: Location): JsonValue {
+  return isObject(value) && !isMarker(value)
+    ? Object.keys(value)
+    : unexpected(value, location, "map");
 }

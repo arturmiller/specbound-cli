@@ -1,5 +1,6 @@
 import { RE2JS } from "re2js";
 import { type JsonValue, sameJson } from "../json.js";
+import { isMarker, markerExplanation } from "../markers.js";
 
 export type Reason = "pass" | "fail" | "undetermined";
 
@@ -41,20 +42,9 @@ function step(ctx: Context): void {
   }
 }
 
-/** True for the marker an unresolved reference leaves in the observed value. */
-export function isUnresolvedMarker(value: JsonValue): boolean {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    !Array.isArray(value) &&
-    typeof value.$unresolved === "string"
-  );
-}
-
-function unresolved(marker: JsonValue): AssertionOutcome {
-  const record = marker as { [key: string]: JsonValue };
-  const cause = typeof record.cause === "string" ? record.cause : "unknown";
-  return undetermined(`reference ${record.$unresolved as string} is not resolved (${cause})`);
+/** An unresolved reference or a wrongly shaped spec field: the assertion is undetermined. */
+function unreadable(marker: JsonValue): AssertionOutcome {
+  return undetermined(markerExplanation(marker));
 }
 
 type Evaluator = (assertion: Assertion, ctx: Context, depth: number) => AssertionOutcome;
@@ -146,8 +136,8 @@ function lookup(
   }
   let current: JsonValue = ctx.value;
   for (const segment of path === undefined ? [] : path.split(".")) {
-    if (isUnresolvedMarker(current)) {
-      return { found: false, outcome: unresolved(current) };
+    if (isMarker(current)) {
+      return { found: false, outcome: unreadable(current) };
     }
     if (typeof current !== "object" || current === null || Array.isArray(current)) {
       return {
@@ -160,8 +150,8 @@ function lookup(
     }
     current = current[segment] as JsonValue;
   }
-  if (isUnresolvedMarker(current)) {
-    return { found: false, outcome: unresolved(current) };
+  if (isMarker(current)) {
+    return { found: false, outcome: unreadable(current) };
   }
   return { found: true, value: current };
 }
@@ -194,8 +184,8 @@ const missingList = (path: string) => undetermined(`list ${path} is missing`);
 /** Evaluates every child assertion against one list element; all must hold. */
 function evaluateElement(children: unknown[], element: JsonValue, ctx: Context, depth: number) {
   step(ctx);
-  if (isUnresolvedMarker(element)) {
-    return unresolved(element);
+  if (isMarker(element)) {
+    return unreadable(element);
   }
   const elementCtx: Context = { value: element, budget: ctx.budget };
   return combineAll(children.map((child) => evaluate(child, elementCtx, depth + 1)));

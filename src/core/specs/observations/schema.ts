@@ -1,13 +1,13 @@
-import { isUnresolvedMarker } from "../../assertions/engine.js";
 import type { JsonValue } from "../../json.js";
 import {
-  asObject,
   element,
   extensionsOf,
   type JsonObject,
   type Location,
   listFromMap,
+  mapField,
   pick,
+  plainList,
   withDefault,
 } from "./shared.js";
 
@@ -19,8 +19,12 @@ function isSchemaRef(value: JsonObject): boolean {
   return typeof value.schemaRef === "string" && typeof value.name === "string";
 }
 
-function property(name: string, value: JsonValue, required: ReadonlySet<string>): JsonObject {
-  const schema = asObject(value);
+/** A boolean schema (`true` / `false`) is a valid schema with no fields. */
+function schemaValue(value: JsonValue): JsonValue {
+  return typeof value === "boolean" ? {} : value;
+}
+
+function property(name: string, schema: JsonObject, required: ReadonlySet<string>): JsonObject {
   const result: JsonObject = {
     name,
     required: required.has(name),
@@ -34,31 +38,32 @@ function property(name: string, value: JsonValue, required: ReadonlySet<string>)
 
 /**
  * The `openapi.schema/v1` observation of a named schema whose references are resolved. A schema
- * that is itself an unresolved reference stays a marker, so every assertion on it is undetermined.
+ * that is an unresolved reference or not a schema at all becomes a marker, so every assertion on
+ * it is undetermined.
  */
 export function buildSchemaObservation(
   name: string,
   value: JsonValue,
   location: Location,
 ): JsonValue {
-  if (isUnresolvedMarker(value)) {
-    return value;
-  }
-  const schema = asObject(value);
-  const required = new Set(
-    Array.isArray(schema.required)
-      ? schema.required.filter((item): item is string => typeof item === "string")
-      : [],
-  );
-  return {
-    name,
-    ...pick(schema, SCALAR_FIELDS),
-    deprecated: withDefault(schema.deprecated, false),
-    required: withDefault(schema.required, []),
-    properties: listFromMap(schema.properties, location.child("properties"), (key, item, at) =>
-      element(`property:${key}`, at, item, (resolved) => property(key, resolved, required)),
-    ),
-    ...pick(schema, NESTED_FIELDS),
-    extensions: extensionsOf(schema),
-  };
+  return mapField(schemaValue(value), location, (schema) => {
+    const required = new Set(
+      Array.isArray(schema.required)
+        ? schema.required.filter((item): item is string => typeof item === "string")
+        : [],
+    );
+    return {
+      name,
+      ...pick(schema, SCALAR_FIELDS),
+      deprecated: withDefault(schema.deprecated, false),
+      required: plainList(schema.required, location.child("required")),
+      properties: listFromMap(schema.properties, location.child("properties"), (key, item, at) =>
+        element(`property:${key}`, at, schemaValue(item), (resolved) =>
+          property(key, resolved, required),
+        ),
+      ),
+      ...pick(schema, NESTED_FIELDS),
+      extensions: extensionsOf(schema),
+    };
+  });
 }

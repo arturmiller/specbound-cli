@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { evaluateAssertions, isUnresolvedMarker } from "../../../src/core/assertions/engine.js";
+import { evaluateAssertions } from "../../../src/core/assertions/engine.js";
 import type { JsonValue } from "../../../src/core/json.js";
+import { isInvalidMarker, isMarker, isUnresolvedMarker } from "../../../src/core/markers.js";
 
 const op = (params: JsonValue[]) => ({ parameters: params });
 const p = (name: string, extra: object = {}): JsonValue => ({
@@ -159,6 +160,32 @@ describe("assertion engine (new operators)", () => {
     expect(isUnresolvedMarker({ $unresolved: "a" })).toBe(true);
     expect(isUnresolvedMarker({ $unresolved: 1 })).toBe(false);
     expect(isUnresolvedMarker([])).toBe(false);
+  });
+
+  it("invalid markers make the assertion undetermined", () => {
+    const invalid = { $invalid: "/paths/~1users/get/security", expected: "list", found: "string" };
+    const v = { effectiveSecurity: invalid, status: invalid, parameters: [invalid] };
+    const notEmpty = evaluateAssertions([{ operator: "notEmpty", path: "effectiveSecurity" }], v);
+    expect(notEmpty.reason).toBe("undetermined");
+    expect(notEmpty.explanation).toContain(
+      "/paths/~1users/get/security must be a list but is a string",
+    );
+    const every = evaluateAssertions(
+      [{ operator: "every", path: "effectiveSecurity", assertions: [{ operator: "exists" }] }],
+      v,
+    );
+    expect(every.reason).toBe("undetermined");
+    expect(evaluateAssertions([everyDescribed], v).reason).toBe("undetermined");
+    expect(
+      evaluateAssertions([{ operator: "equals", path: "status", expected: invalid }], v).reason,
+    ).toBe("undetermined");
+    expect(evaluateAssertions([{ operator: "exists", path: "status.x" }], v).reason).toBe(
+      "undetermined",
+    );
+    expect(isInvalidMarker(invalid)).toBe(true);
+    expect(isMarker(invalid)).toBe(true);
+    expect(isMarker({ $unresolved: "a" })).toBe(true);
+    expect(isMarker({ $invalid: 1 })).toBe(false);
   });
 
   it("any collapses element failures into one subject-level failure", () => {
