@@ -1,0 +1,287 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:specbound:contracts:v1:report",
+  "title": "Report v1",
+  "type": "object",
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "tool": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "minLength": 1 }
+      },
+      "required": ["name", "version"],
+      "additionalProperties": false
+    },
+    "fingerprintVersion": { "type": "integer", "minimum": 1 },
+    "repository": {
+      "type": "object",
+      "properties": { "remoteUrl": { "$ref": "#/$defs/nullableString" } },
+      "required": ["remoteUrl"],
+      "additionalProperties": false
+    },
+    "head": {
+      "type": "object",
+      "properties": {
+        "commit": { "$ref": "#/$defs/nullableString" },
+        "ref": { "$ref": "#/$defs/nullableString" }
+      },
+      "required": ["commit", "ref"],
+      "additionalProperties": false
+    },
+    "base": {
+      "anyOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "properties": {
+            "commit": { "type": "string", "minLength": 1 },
+            "ref": { "$ref": "#/$defs/nullableString" },
+            "mergeBase": { "type": "boolean" }
+          },
+          "required": ["commit", "ref", "mergeBase"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "adoption": { "type": "boolean" },
+    "gate": { "enum": ["new", "all", "none"] },
+    "undetermined": { "enum": ["warn", "fail"] },
+    "configuration": {
+      "anyOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "properties": {
+            "source": { "enum": ["base", "head"] },
+            "path": { "type": "string", "minLength": 1 },
+            "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+          },
+          "required": ["source", "path", "sha256"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "catalogs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "version": { "type": "string", "minLength": 1 },
+          "source": { "type": "string", "minLength": 1 },
+          "commit": { "$ref": "#/$defs/nullableString" }
+        },
+        "required": ["id", "version", "source", "commit"],
+        "additionalProperties": false
+      }
+    },
+    "specs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string", "minLength": 1 },
+          "format": { "enum": ["openapi", "json-schema"] },
+          "version": { "type": "string" },
+          "operations": { "type": "integer", "minimum": 0 },
+          "schemas": { "type": "integer", "minimum": 0 }
+        },
+        "required": ["path", "format", "version", "operations", "schemas"],
+        "additionalProperties": false
+      }
+    },
+    "outcome": {
+      "type": "object",
+      "properties": {
+        "blocked": { "type": "boolean" },
+        "blocking": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["blocked", "blocking"],
+      "additionalProperties": false
+    },
+    "findings": { "type": "array", "items": { "$ref": "#/$defs/finding" } },
+    "coverageLoss": { "type": "array", "items": { "$ref": "#/$defs/problem" } },
+    "unassessable": { "type": "array", "items": { "$ref": "#/$defs/problem" } },
+    "removals": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "kind": { "$ref": "#/$defs/subjectKind" },
+          "spec": { "type": "string", "minLength": 1 },
+          "pointer": { "type": "string" },
+          "selector": { "type": "string", "minLength": 1 },
+          "line": { "$ref": "#/$defs/line" }
+        },
+        "required": ["kind", "spec", "pointer", "selector", "line"],
+        "additionalProperties": false
+      }
+    },
+    "notices": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "level": { "enum": ["warning", "info"] },
+          "message": { "type": "string" },
+          "path": { "type": "string" },
+          "line": { "$ref": "#/$defs/line" }
+        },
+        "required": ["level", "message"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "tool",
+    "fingerprintVersion",
+    "repository",
+    "head",
+    "base",
+    "adoption",
+    "gate",
+    "undetermined",
+    "configuration",
+    "catalogs",
+    "specs",
+    "outcome",
+    "findings",
+    "coverageLoss",
+    "unassessable",
+    "removals",
+    "notices"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "nullableString": {
+      "anyOf": [{ "type": "null" }, { "type": "string" }]
+    },
+    "line": { "type": "integer", "minimum": 1 },
+    "subjectKind": { "enum": ["api.document", "api.operation", "api.schema"] },
+    "finding": {
+      "type": "object",
+      "properties": {
+        "fingerprint": { "type": "string", "minLength": 1 },
+        "classification": {
+          "enum": [
+            "new",
+            "existing",
+            "fixed",
+            "accepted",
+            "removed",
+            "new-undetermined",
+            "previously-undetermined",
+            "not-compared",
+            "coverage-loss",
+            null
+          ]
+        },
+        "blocking": { "type": "boolean" },
+        "at": { "enum": ["head", "base"] },
+        "determination": {
+          "type": "object",
+          "properties": {
+            "state": { "const": "not-satisfied" },
+            "reason": { "enum": ["fail", "undetermined"] }
+          },
+          "required": ["state", "reason"],
+          "additionalProperties": false
+        },
+        "severity": { "enum": ["error", "warning"] },
+        "catalogId": { "type": "string", "minLength": 1 },
+        "controlId": { "type": "string", "minLength": 1 },
+        "controlTitle": { "type": "string" },
+        "remediation": { "anyOf": [{ "type": "null" }, { "type": "string" }] },
+        "subject": {
+          "type": "object",
+          "properties": {
+            "kind": { "$ref": "#/$defs/subjectKind" },
+            "spec": { "type": "string", "minLength": 1 },
+            "pointer": { "type": "string" },
+            "selector": { "type": "string", "minLength": 1 }
+          },
+          "required": ["kind", "spec", "pointer", "selector"],
+          "additionalProperties": false
+        },
+        "element": {
+          "anyOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "properties": {
+                "key": { "type": "string", "minLength": 1 },
+                "pointer": { "anyOf": [{ "type": "null" }, { "type": "string" }] }
+              },
+              "required": ["key", "pointer"],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "explanation": { "type": "string" },
+        "location": {
+          "type": "object",
+          "properties": {
+            "path": { "type": "string", "minLength": 1 },
+            "line": { "$ref": "#/$defs/line" }
+          },
+          "required": ["path", "line"],
+          "additionalProperties": false
+        },
+        "deviation": {
+          "anyOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "properties": {
+                "justification": { "type": "string" },
+                "path": { "type": "string", "minLength": 1 },
+                "line": { "$ref": "#/$defs/line" }
+              },
+              "required": ["justification", "path", "line"],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "origin": {
+          "type": "object",
+          "properties": { "kind": { "enum": ["built-in", "import"] } },
+          "required": ["kind"],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "fingerprint",
+        "classification",
+        "blocking",
+        "at",
+        "determination",
+        "severity",
+        "catalogId",
+        "controlId",
+        "controlTitle",
+        "remediation",
+        "subject",
+        "element",
+        "explanation",
+        "location",
+        "deviation",
+        "origin"
+      ],
+      "additionalProperties": false
+    },
+    "problem": {
+      "type": "object",
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "pointer": { "type": "string" },
+        "explanation": { "type": "string" },
+        "blocking": { "type": "boolean" }
+      },
+      "required": ["path", "pointer", "explanation", "blocking"],
+      "additionalProperties": false
+    }
+  }
+}
