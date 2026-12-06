@@ -59,5 +59,8 @@ describe("readConfig", () => {
     await expect(readConfig(snap({ ".specbound.yaml": text }), ".specbound.yaml")).rejects.toThrow(
       message,
     );
+    await expect(readConfig(snap({ "other.yaml": text }), "other.yaml")).rejects.toThrow(
+      message.replace(".specbound.yaml", "other.yaml"),
+    );
   });
 });

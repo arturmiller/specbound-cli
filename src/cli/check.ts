@@ -129,9 +129,10 @@ async function loadCatalogs(
   const catalogs: CatalogRevision[] = [];
   for (const source of sources) {
     const fetched = await store.fetch(source);
-    if (fetched.resolvedFromRef !== null && fetched.commit !== null) {
+    const from = fetched.resolvedFrom;
+    if (from !== null && fetched.commit !== null) {
       io.stderr(
-        `warning: ${escapeControl(fetched.resolvedFromRef)} is a tag; resolved to ${fetched.commit.slice(0, 7)}. Pin the SHA for reproducible results.\n`,
+        `warning: ${escapeControl(from.ref)} is a ${from.kind}; resolved to ${fetched.commit.slice(0, 7)}. Pin the SHA for reproducible results.\n`,
       );
     }
     catalogs.push(

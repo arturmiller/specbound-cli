@@ -87,7 +87,7 @@ export async function loadCatalog(
     return await load(snapshot, from);
   } catch (error) {
     if (error instanceof DocumentError) {
-      throw invalid(from.source, error.message);
+      throw invalid(from.source, `${error.path}: ${error.message}`);
     }
     throw error;
   }

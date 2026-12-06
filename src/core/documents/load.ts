@@ -13,11 +13,12 @@ import { type JsonValue, parsePointer } from "../json.js";
 
 export { MAX_FILE_BYTES };
 
+/** A file that cannot be read as a document. The message does not repeat the path. */
 export class DocumentError extends Error {
   readonly path: string;
 
   constructor(path: string, message: string) {
-    super(`${path}: ${message}`);
+    super(message);
     this.name = "DocumentError";
     this.path = path;
   }

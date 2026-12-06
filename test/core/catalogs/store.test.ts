@@ -66,7 +66,7 @@ describe("CatalogStore", () => {
     const source = fileSource(catalog.dir, commit);
     const first = await make(false).fetch(source);
     expect(first.commit).toBe(commit);
-    expect(first.resolvedFromRef).toBeNull();
+    expect(first.resolvedFrom).toBeNull();
     expect(new TextDecoder().decode(await first.snapshot.read("catalog.yaml"))).toBe(
       "name: demo\n",
     );
@@ -94,7 +94,7 @@ describe("CatalogStore", () => {
     await catalog.commit({ "later.txt": "later" }, "later");
     const fetched = await make().fetch(fileSource(catalog.dir, "v1.0.0"));
     expect(fetched.commit).toBe(commit);
-    expect(fetched.resolvedFromRef).toBe("v1.0.0");
+    expect(fetched.resolvedFrom).toEqual({ ref: "v1.0.0", kind: "tag" });
   });
 
   it("resolves a branch", async () => {
@@ -103,7 +103,7 @@ describe("CatalogStore", () => {
     await run("git", ["branch", "stable"], { cwd: catalog.dir });
     const fetched = await make().fetch(fileSource(catalog.dir, "stable"));
     expect(fetched.commit).toBe(head);
-    expect(fetched.resolvedFromRef).toBe("stable");
+    expect(fetched.resolvedFrom).toEqual({ ref: "stable", kind: "branch" });
   });
 
   it("rejects an unknown ref as a config error", async () => {
@@ -179,7 +179,7 @@ describe("CatalogStore", () => {
     const { make } = await setup();
     const fetched = await make().fetch(parseCatalogSource("path:./catalogs/local"));
     expect(fetched.commit).toBeNull();
-    expect(fetched.resolvedFromRef).toBeNull();
+    expect(fetched.resolvedFrom).toBeNull();
     expect(fetched.snapshot.paths()).toEqual(["catalog.yaml"]);
     expect(await fetched.snapshot.read("catalog.yaml")).toBeDefined();
     expect(await fetched.snapshot.read("other.txt")).toBeUndefined();

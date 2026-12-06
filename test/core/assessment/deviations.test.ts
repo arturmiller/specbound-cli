@@ -88,7 +88,7 @@ describe("parseDeviations", () => {
     expect(deviations.map((d) => d.control)).toEqual(["C"]);
     expect(notices.map((n) => n.message)).toEqual([
       "deviation for A ignored: a justification is required",
-      "deviation for B ignored: a justification is required",
+      "deviation for B ignored: the justification is longer than 500 characters",
     ]);
   });
 

@@ -264,6 +264,23 @@ describe("specbound check", () => {
     expect(io.out()).toContain(`catalogs  org.example.rest-basics 1.0.0 (${sha.slice(0, 7)})`);
   });
 
+  it("--catalog with a branch warns that it is a branch", async () => {
+    const catalog = await createRepo(fixtureFiles("catalogs/basic"));
+    const sha = await catalog.commit({}, "catalog");
+    await run("git", ["branch", "stable"], { cwd: catalog.dir });
+    const repo = await createRepo({ [SPEC]: basicSpec() });
+    await repo.commit({});
+    const io = memoryIO({
+      cwd: repo.dir,
+      env: await testEnv({ SPECBOUND_ALLOW_FILE_URLS: "1" }),
+    });
+    const source = `git+${pathToFileURL(catalog.dir).href}@stable`;
+    expect(await main(["check", "--catalog", source], io)).toBe(1);
+    expect(io.err()).toBe(
+      `warning: stable is a branch; resolved to ${sha.slice(0, 7)}. Pin the SHA for reproducible results.\n`,
+    );
+  });
+
   it("a tag in .specbound.yaml is a configuration error", async () => {
     const repo = await createRepo({
       ".specbound.yaml": "version: 1\nprofile:\n  - catalog: github:acme/catalog@v1.0.0\n",
@@ -318,6 +335,7 @@ describe("specbound check", () => {
     const io = memoryIO({ cwd: repo.dir, env: await testEnv() });
     await main(["check"], io);
     expect(io.out()).toMatch(/\n {2}api\/broken\.openapi\.yaml: .+ at line 2, column \d+\n\n/);
+    expect(io.out()).not.toContain("api/broken.openapi.yaml: api/broken.openapi.yaml");
     expect(io.out()).not.toMatch(/^\s*::error/m);
   });
 

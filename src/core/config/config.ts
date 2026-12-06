@@ -22,8 +22,8 @@ interface RawConfig {
   comment?: boolean;
 }
 
-function invalid(detail: string, hint?: string): SpecboundError {
-  return new SpecboundError("config", `invalid .specbound.yaml: ${detail}`, hint);
+function invalid(path: string, detail: string): SpecboundError {
+  return new SpecboundError("config", `invalid ${path}: ${detail}`);
 }
 
 export async function readConfig(snapshot: RevisionSnapshot, path: string): Promise<Config | null> {
@@ -36,12 +36,12 @@ export async function readConfig(snapshot: RevisionSnapshot, path: string): Prom
     const value = loadDocument(path, bytes).value;
     const errors = validateContract("config", value);
     if (errors.length > 0) {
-      throw invalid(errors.join("; "));
+      throw invalid(path, errors.join("; "));
     }
     raw = value as unknown as RawConfig;
   } catch (error) {
     if (error instanceof DocumentError) {
-      throw invalid(error.message);
+      throw invalid(path, error.message);
     }
     throw error;
   }
@@ -53,7 +53,7 @@ export async function readConfig(snapshot: RevisionSnapshot, path: string): Prom
       source = parseCatalogSource(entry.catalog);
     } catch (error) {
       if (error instanceof SpecboundError) {
-        throw invalid(error.message);
+        throw invalid(path, error.message);
       }
       throw error;
     }
@@ -68,7 +68,7 @@ export async function readConfig(snapshot: RevisionSnapshot, path: string): Prom
   }
   for (const spec of raw.specs ?? []) {
     if (!isSafeRepoPath(spec)) {
-      throw invalid(`specs entry is not a safe repository-relative path: ${spec}`);
+      throw invalid(path, `specs entry is not a safe repository-relative path: ${spec}`);
     }
   }
   return {

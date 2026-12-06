@@ -11,8 +11,13 @@ export interface FetchedCatalog {
   /** Full commit SHA, or null for a `path:` source. */
   commit: string | null;
   /** The tag or branch the commit was resolved from, when the ref was not a SHA. */
-  resolvedFromRef: string | null;
+  resolvedFrom: ResolvedRef | null;
   snapshot: RevisionSnapshot;
+}
+
+export interface ResolvedRef {
+  ref: string;
+  kind: "tag" | "branch";
 }
 
 export function defaultCacheDir(
@@ -65,17 +70,22 @@ export class CatalogStore {
       return {
         source,
         commit: null,
-        resolvedFromRef: null,
+        resolvedFrom: null,
         snapshot: narrowSnapshot(this.repoSnapshot, source.path),
       };
     }
-    const sha = isFullSha(source.ref);
-    const commit = sha ? source.ref : await this.resolveRef(source);
+    if (isFullSha(source.ref)) {
+      const snapshot = await this.ensureCached(source, source.ref);
+      return { source, commit: source.ref, resolvedFrom: null, snapshot };
+    }
+    const { commit, kind } = await this.resolveRef(source);
     const snapshot = await this.ensureCached(source, commit);
-    return { source, commit, resolvedFromRef: sha ? null : source.ref, snapshot };
+    return { source, commit, resolvedFrom: { ref: source.ref, kind }, snapshot };
   }
 
-  private async resolveRef(source: CatalogSource & { kind: "git" }): Promise<string> {
+  private async resolveRef(
+    source: CatalogSource & { kind: "git" },
+  ): Promise<{ commit: string; kind: ResolvedRef["kind"] }> {
     if (this.offline) {
       throw new SpecboundError("config", `cannot resolve ${source.ref} offline`);
     }
@@ -95,17 +105,18 @@ export class CatalogStore {
       const [sha, name] = line.split("\t");
       if (sha && name) found.set(name, sha);
     }
-    const commit =
-      found.get(`refs/tags/${ref}^{}`) ??
-      found.get(`refs/tags/${ref}`) ??
-      found.get(`refs/heads/${ref}`);
-    if (commit === undefined) {
-      throw new SpecboundError(
-        "config",
-        `cannot fetch catalog ${source.display}: ref not found: ${ref}`,
-      );
+    const tag = found.get(`refs/tags/${ref}^{}`) ?? found.get(`refs/tags/${ref}`);
+    if (tag !== undefined) {
+      return { commit: tag, kind: "tag" };
     }
-    return commit;
+    const branch = found.get(`refs/heads/${ref}`);
+    if (branch !== undefined) {
+      return { commit: branch, kind: "branch" };
+    }
+    throw new SpecboundError(
+      "config",
+      `cannot fetch catalog ${source.display}: ref not found: ${ref}`,
+    );
   }
 
   private fetchError(source: CatalogSource, error: unknown): SpecboundError {

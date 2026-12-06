@@ -98,12 +98,18 @@ function combineAny(outcomes: AssertionOutcome[]): AssertionOutcome {
   return incomplete(outcomes);
 }
 
+const INCOMPLETE = "assertion result is incomplete";
+
+/** Undetermined because of the first undetermined outcome; nested groups say so only once. */
 function incomplete(outcomes: AssertionOutcome[]): AssertionOutcome {
   const first = outcomes.find((o) => o.reason === "undetermined");
+  if (first === undefined) {
+    return undetermined(INCOMPLETE);
+  }
   return undetermined(
-    first
-      ? `assertion result is incomplete: ${first.explanation}`
-      : "assertion result is incomplete",
+    first.explanation.startsWith(INCOMPLETE)
+      ? first.explanation
+      : `${INCOMPLETE}: ${first.explanation}`,
   );
 }
 
@@ -363,7 +369,8 @@ const notEmpty: Evaluator = (assertion, ctx) => {
         ? Object.keys(v).filter((k) => !k.startsWith("$")).length
         : -1;
   if (size < 0) {
-    return fail(`field ${path} cannot be empty or non-empty`);
+    const kind = v === null ? "null" : `a ${typeof v}`;
+    return fail(`field ${path} is ${kind}, not a string, list or map`);
   }
   return size > 0 ? pass(`field ${path} is not empty`) : fail(`field ${path} is empty`);
 };

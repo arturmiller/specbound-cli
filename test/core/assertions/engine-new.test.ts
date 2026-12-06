@@ -136,7 +136,11 @@ describe("assertion engine (new operators)", () => {
     expect(evaluateAssertions([{ operator: "notEmpty", path: "x" }], { x: { k: 1 } }).reason).toBe(
       "pass",
     );
-    expect(evaluateAssertions([{ operator: "notEmpty", path: "x" }], { x: 3 }).reason).toBe("fail");
+    const number = evaluateAssertions([{ operator: "notEmpty", path: "x" }], { x: 3 });
+    expect(number.reason).toBe("fail");
+    expect(number.failures[0]?.explanation).toBe("field x is a number, not a string, list or map");
+    const nothing = evaluateAssertions([{ operator: "notEmpty", path: "x" }], { x: null });
+    expect(nothing.failures[0]?.explanation).toBe("field x is null, not a string, list or map");
     const missing = evaluateAssertions([{ operator: "notEmpty", path: "x" }], {});
     expect(missing.reason).toBe("fail");
     expect(missing.explanation).toContain("required field x is missing");
@@ -156,7 +160,11 @@ describe("assertion engine (new operators)", () => {
       "undetermined",
     );
     const list = { parameters: [{ $unresolved: "#/x", cause: "missing" }] };
-    expect(evaluateAssertions([everyDescribed], list).reason).toBe("undetermined");
+    const inList = evaluateAssertions([everyDescribed], list);
+    expect(inList.reason).toBe("undetermined");
+    expect(inList.explanation).toBe(
+      "assertion result is incomplete: reference #/x is not resolved (missing)",
+    );
     expect(isUnresolvedMarker({ $unresolved: "a" })).toBe(true);
     expect(isUnresolvedMarker({ $unresolved: 1 })).toBe(false);
     expect(isUnresolvedMarker([])).toBe(false);

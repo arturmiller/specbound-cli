@@ -41,6 +41,18 @@ describe("loadDocument", () => {
   it("rejects duplicate keys in json", () => {
     expect(() => loadDocument("a.json", enc('{"a":1,"a":2}'))).toThrow(DocumentError);
   });
+  it("keeps the path out of the message", () => {
+    const error = (() => {
+      try {
+        loadDocument("api/x.yaml", enc("a: [\n"));
+      } catch (e) {
+        return e;
+      }
+    })();
+    expect(error).toMatchObject({ path: "api/x.yaml" });
+    expect((error as Error).message).not.toContain("api/x.yaml");
+    expect((error as Error).message).toMatch(/ at line \d+, column \d+$/);
+  });
   it("rejects files over the size limit and invalid utf-8", () => {
     expect(() => loadDocument("a.yaml", new Uint8Array(MAX_FILE_BYTES + 1))).toThrow(DocumentError);
     expect(() => loadDocument("a.yaml", new Uint8Array([0xff, 0xfe, 0x00]))).toThrow(DocumentError);

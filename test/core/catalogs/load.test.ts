@@ -78,6 +78,14 @@ describe("loadCatalog", () => {
     });
   });
 
+  it("names the file of a catalog that cannot be read, once", async () => {
+    const edits = { "controls/OP-001.yaml": (s: string) => `${s}\nx: &a 1\n` };
+    await expect(loadCatalog(editedFixture("catalogs/basic", edits), from)).rejects.toMatchObject({
+      message:
+        "invalid catalog path:./catalogs/basic: controls/OP-001.yaml: YAML anchors are not allowed",
+    });
+  });
+
   it("rejects a snapshot without catalog.yaml", async () => {
     const empty = { id: "x", paths: () => [], read: async () => undefined };
     await expect(loadCatalog(empty, from)).rejects.toMatchObject({ kind: "config" });

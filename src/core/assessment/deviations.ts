@@ -71,8 +71,15 @@ export function parseDeviations(
       return;
     }
     const justification = typeof entry.justification === "string" ? entry.justification.trim() : "";
-    if (justification === "" || justification.length > MAX_JUSTIFICATION_LENGTH) {
+    if (justification === "") {
       warn(`deviation for ${control} ignored: a justification is required`, line);
+      return;
+    }
+    if (justification.length > MAX_JUSTIFICATION_LENGTH) {
+      warn(
+        `deviation for ${control} ignored: the justification is longer than ${MAX_JUSTIFICATION_LENGTH} characters`,
+        line,
+      );
       return;
     }
     deviations.push({
