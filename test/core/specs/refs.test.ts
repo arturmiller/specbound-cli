@@ -191,5 +191,64 @@ describe("RefResolver", () => {
       expect(JSON.stringify(out)).toContain('"cause":"limit"');
       expect(JSON.stringify(out)).not.toContain('"$ref"');
     });
+
+    function nest(levels: number, bottom: JsonValue, key = "x"): JsonValue {
+      let node = bottom;
+      for (let i = 0; i < levels; i++) {
+        node = { type: "object", properties: { [key]: node } };
+      }
+      return node;
+    }
+    const inline = { $ref: "#/components/responses/Err" };
+
+    it("counts depth from a /components/schemas subject", async () => {
+      const r = new RefResolver(snap(specFiles));
+      const out = await r.resolveDeep(nest(10, inline), {
+        path: "api/openapi.yaml",
+        pointer: "/components/schemas/X",
+      });
+      expect(JSON.stringify(out)).toContain('"cause":"limit"');
+      expect(JSON.stringify(out)).not.toContain('"$ref"');
+    });
+
+    it("counts depth from a .schema.json root and from $defs", async () => {
+      const r = new RefResolver(snap({ ...specFiles, "t.schema.json": "{}" }));
+      const root = await r.resolveDeep(
+        nest(10, { $ref: "api/openapi.yaml#/components/responses/Err" }),
+        {
+          path: "t.schema.json",
+          pointer: "",
+        },
+      );
+      expect(JSON.stringify(root)).toContain('"cause":"limit"');
+      const defs = await r.resolveDeep(
+        nest(10, { $ref: "api/openapi.yaml#/components/responses/Err" }),
+        {
+          path: "t.schema.json",
+          pointer: "/$defs/D",
+        },
+      );
+      expect(JSON.stringify(defs)).toContain('"cause":"limit"');
+    });
+
+    it("does not reset depth at a property named schema", async () => {
+      const r = new RefResolver(snap(specFiles));
+      const out = await r.resolveDeep(nest(10, inline, "schema"), {
+        path: "api/openapi.yaml",
+        pointer: "/components/schemas/X",
+      });
+      expect(JSON.stringify(out)).toContain('"cause":"limit"');
+    });
+
+    it("keeps named refs as schemaRef inside schema subjects", async () => {
+      const r = new RefResolver(snap(specFiles));
+      const out = await r.resolveDeep(nest(10, page), {
+        path: "api/openapi.yaml",
+        pointer: "/components/schemas/X",
+      });
+      expect(JSON.stringify(out)).toContain(
+        '"schemaRef":"api/openapi.yaml#/components/schemas/Page"',
+      );
+    });
   });
 });

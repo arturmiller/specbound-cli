@@ -208,7 +208,11 @@ export class RefResolver {
   }
 
   async resolveDeep(value: JsonValue, at: { path: string; pointer: string }): Promise<JsonValue> {
-    return this.#walk(value, at.path, { nodes: 0, stack: [] }, STRUCT, `${at.path}#${at.pointer}`);
+    const schemaRooted =
+      namedSchema(at.pointer) !== undefined ||
+      (at.pointer === "" && at.path.toLowerCase().endsWith(".schema.json"));
+    const start: Position = schemaRooted ? { kind: "schema", depth: 1 } : STRUCT;
+    return this.#walk(value, at.path, { nodes: 0, stack: [] }, start, `${at.path}#${at.pointer}`);
   }
 
   async #walk(
