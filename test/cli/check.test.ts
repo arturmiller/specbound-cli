@@ -123,6 +123,8 @@ describe("specbound check", () => {
         "",
         "accepted 1 · notices 0",
         "",
+        "tip: run with --base <branch> to see only what your change introduces",
+        "",
         "blocked: 2 violations",
         "",
       ].join("\n"),

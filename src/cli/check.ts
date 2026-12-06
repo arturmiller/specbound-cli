@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   assess,
+  buildReport,
   type CatalogRevision,
   type CatalogSource,
   CatalogStore,
@@ -17,6 +18,7 @@ import {
   readCommit,
   readConfig,
   readWorkingTree,
+  remoteUrl,
   SpecboundError,
   type UndeterminedPolicy,
 } from "../core/index.js";
@@ -147,12 +149,6 @@ async function loadCatalogs(
   return catalogs;
 }
 
-function headLabel(snapshot: RevisionSnapshot, head: string | undefined): string {
-  if (head === undefined) return "working tree";
-  const short = snapshot.id.slice(0, 7);
-  return snapshot.id.startsWith(head) ? short : `${short} (${head})`;
-}
-
 /** `specbound check` for one revision. Returns 1 if the gate blocks anything, else 0. */
 export async function runCheck(options: CheckOptions, io: CliIO): Promise<number> {
   const repoDir = await repositoryRoot(io.cwd, options.repo);
@@ -191,14 +187,24 @@ export async function runCheck(options: CheckOptions, io: CliIO): Promise<number
 
   const undetermined = options.undetermined ?? config?.undetermined ?? "warn";
   const decision = decideGate({ head: assessment, comparison: null }, options.gate, undetermined);
+  const report = buildReport({
+    toolVersion: packageVersion(),
+    remoteUrl: await remoteUrl(repoDir),
+    head: { assessment, ref: options.head ?? null },
+    base: null,
+    comparison: null,
+    adoption: false,
+    gate: options.gate,
+    undetermined,
+    decision,
+    configuration:
+      config === null ? null : { source: "head", path: config.path, sha256: config.sha256 },
+  });
   io.stdout(
     renderText({
-      assessment,
-      decision,
-      version: packageVersion(),
-      headLabel: headLabel(snapshot, options.head),
+      report,
       color: useColor(options.color, io.isTTY, io.env),
-      notices: assessment.notices,
+      show: options.show,
       quiet: options.quiet,
       verbose: options.verbose,
     }),
