@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020.js";
+import { CATALOG_API_VERSION } from "../../names.js";
 
 export type ContractName = "catalog" | "control" | "config";
 
@@ -25,6 +26,10 @@ function validatorFor(name: ContractName): Validator {
   if (!validator) {
     ajv ??= new Ajv2020.default({ allErrors: true, strict: true });
     const schema = JSON.parse(readFileSync(join(CONTRACTS_DIR, `${name}.schema.json`), "utf8"));
+    if (name === "catalog") {
+      // The shipped schema names the same apiVersion for editors; validation takes it from names.ts.
+      schema.properties.apiVersion = { const: CATALOG_API_VERSION };
+    }
     validator = ajv.compile(schema);
     validators.set(name, validator);
   }

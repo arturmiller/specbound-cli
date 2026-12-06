@@ -1,6 +1,6 @@
 import { Command, CommanderError, Option } from "commander";
 import { SpecboundError } from "../core/index.js";
-import { ISSUES_URL, TOOL_NAME } from "../names.js";
+import { CONFIG_FILE, ISSUES_URL, TOOL_NAME } from "../names.js";
 import { type CheckOptions, runCheck } from "./check.js";
 import { escapeControl } from "./render/escape.js";
 import { packageVersion } from "./version.js";
@@ -57,7 +57,7 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
     })
     .exitOverride()
     .option("-C, --repo <path>", "repository (default: the Git root of the current directory)")
-    .option("-c, --config <path>", "configuration file (default: <repo>/.specbound.yaml)")
+    .option("-c, --config <path>", `configuration file (default: <repo>/${CONFIG_FILE})`)
     .option("--offline", "no network; catalogs must already be cached")
     .addOption(
       new Option("--color <when>", "colors (honors NO_COLOR)")

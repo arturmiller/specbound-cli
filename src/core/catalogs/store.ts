@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, rename, rm, stat } from "node:fs/promises";
 import { join, posix, win32 } from "node:path";
+import { CACHE_DIR_ENV, TOOL_NAME } from "../../names.js";
 import { SpecboundError } from "../errors.js";
 import { GitError, GitNotFoundError, readCommit, runGit } from "../revision/git.js";
 import { narrowSnapshot, type RevisionSnapshot } from "../revision/snapshot.js";
@@ -25,15 +26,15 @@ export function defaultCacheDir(
   platform: NodeJS.Platform,
   home: string,
 ): string {
-  const explicit = env.SPECBOUND_CACHE_DIR;
+  const explicit = env[CACHE_DIR_ENV];
   if (explicit) return explicit;
   if (platform === "win32") {
     const base = env.LOCALAPPDATA || win32.join(home, "AppData", "Local");
-    return win32.join(base, "specbound", "Cache");
+    return win32.join(base, TOOL_NAME, "Cache");
   }
-  if (platform === "darwin") return posix.join(home, "Library", "Caches", "specbound");
+  if (platform === "darwin") return posix.join(home, "Library", "Caches", TOOL_NAME);
   const xdg = env.XDG_CACHE_HOME;
-  return posix.join(xdg || posix.join(home, ".cache"), "specbound");
+  return posix.join(xdg || posix.join(home, ".cache"), TOOL_NAME);
 }
 
 async function exists(path: string): Promise<boolean> {

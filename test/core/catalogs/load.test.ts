@@ -1,9 +1,10 @@
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadCatalog } from "../../../src/core/catalogs/load.js";
 import { CONTRACTS_DIR, validateContract } from "../../../src/core/contracts/validate.js";
 import { SpecboundError } from "../../../src/core/errors.js";
+import { CATALOG_API_VERSION, TOOL_NAME } from "../../../src/names.js";
 import { editedFixture, fixtureSnapshot } from "../../helpers/fixtures.js";
 
 const from = { source: "path:./catalogs/basic", commit: null };
@@ -124,5 +125,14 @@ describe("validateContract", () => {
   it("reports paths and messages", () => {
     const errors = validateContract("control", { id: "A" });
     expect(errors).toContain("/ must have required property 'title'");
+  });
+
+  it("the shipped schema files agree with src/names.ts", () => {
+    const schema = (name: string) =>
+      JSON.parse(readFileSync(join(CONTRACTS_DIR, `${name}.schema.json`), "utf8"));
+    expect(schema("catalog").properties.apiVersion).toEqual({ const: CATALOG_API_VERSION });
+    for (const name of ["catalog", "control", "config"]) {
+      expect(schema(name).$id).toMatch(new RegExp(`^urn:${TOOL_NAME}:contracts:`));
+    }
   });
 });
