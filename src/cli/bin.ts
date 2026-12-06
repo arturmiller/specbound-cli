@@ -10,6 +10,7 @@ const realIO: CliIO = {
   },
   env: process.env,
   cwd: process.cwd(),
+  isTTY: process.stdout.isTTY === true,
 };
 
 process.exitCode = await toExitCode(() => main(process.argv.slice(2), realIO), realIO);

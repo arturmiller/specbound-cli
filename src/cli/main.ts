@@ -1,21 +1,48 @@
-import { readFileSync } from "node:fs";
-import { Command, CommanderError } from "commander";
-import { SpecboundError } from "../core/errors.js";
+import { Command, CommanderError, Option } from "commander";
+import { SpecboundError } from "../core/index.js";
 import { ISSUES_URL, TOOL_NAME } from "../names.js";
+import { type CheckOptions, runCheck } from "./check.js";
+import { packageVersion } from "./version.js";
 
 export interface CliIO {
   stdout(text: string): void;
   stderr(text: string): void;
   env: Record<string, string | undefined>;
   cwd: string;
+  /** Whether stdout is a terminal; `--color auto` colors only then. */
+  isTTY?: boolean;
 }
 
-function packageVersion(): string {
-  const url = new URL("../../package.json", import.meta.url);
-  return (JSON.parse(readFileSync(url, "utf8")) as { version: string }).version;
+interface GlobalOptions {
+  repo?: string;
+  config?: string;
+  offline?: boolean;
+  color: CheckOptions["color"];
+  quiet?: boolean;
+  verbose?: boolean;
+}
+
+interface CheckCommandOptions extends GlobalOptions {
+  head?: string;
+  catalog?: string[];
+  gate: CheckOptions["gate"];
+  undetermined?: CheckOptions["undetermined"];
+  show: CheckOptions["show"];
+}
+
+function collect(value: string, previous: string[] = []): string[] {
+  return [...previous, value];
+}
+
+/** Print a usage or configuration error with its hint; returns exit code 2. */
+function reportError(error: SpecboundError, io: CliIO): number {
+  io.stderr(`error: ${error.message}\n`);
+  if (error.hint) io.stderr(`hint: ${error.hint}\n`);
+  return 2;
 }
 
 export async function main(argv: string[], io: CliIO): Promise<number> {
+  let exitCode = 0;
   const program = new Command()
     .name(TOOL_NAME)
     .version(`${TOOL_NAME} ${packageVersion()}`, "-V, --version", "print the version")
@@ -23,13 +50,64 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
       writeOut: (text) => io.stdout(text),
       writeErr: (text) => io.stderr(text),
     })
-    .exitOverride();
+    .exitOverride()
+    .option("-C, --repo <path>", "repository (default: the Git root of the current directory)")
+    .option("-c, --config <path>", "configuration file (default: <repo>/.specbound.yaml)")
+    .option("--offline", "no network; catalogs must already be cached")
+    .addOption(
+      new Option("--color <when>", "colors (honors NO_COLOR)")
+        .choices(["auto", "always", "never"])
+        .default("auto"),
+    )
+    .addOption(new Option("-q, --quiet", "less output").conflicts("verbose"))
+    .option("-v, --verbose", "more output");
+
+  program
+    .command("check")
+    .description("assess the specs of a revision against the catalogs of the profile")
+    .option("--head <ref>", "assess this commit instead of the working tree")
+    .option("--catalog <source>", "catalog source, repeatable; replaces the profile", collect)
+    .addOption(new Option("--gate <mode>", "what blocks").choices(["all", "none"]).default("all"))
+    .addOption(
+      new Option(
+        "--undetermined <policy>",
+        "whether undetermined findings block (default: from the configuration, else warn)",
+      ).choices(["warn", "fail"]),
+    )
+    .addOption(
+      new Option("--show <which>", "which findings to list; without a comparison, all")
+        .choices(["new", "all"])
+        .default("new"),
+    )
+    .action(async (_options: unknown, command: Command) => {
+      const options = command.optsWithGlobals<CheckCommandOptions>();
+      exitCode = await runCheck(
+        {
+          repo: options.repo,
+          config: options.config,
+          head: options.head,
+          catalog: options.catalog ?? [],
+          gate: options.gate,
+          undetermined: options.undetermined,
+          show: options.show,
+          offline: options.offline === true,
+          color: options.color,
+          quiet: options.quiet === true,
+          verbose: options.verbose === true,
+        },
+        io,
+      );
+    });
+
   try {
     await program.parseAsync(argv, { from: "user" });
-    return 0;
+    return exitCode;
   } catch (error) {
     if (error instanceof CommanderError) {
       return error.exitCode === 0 ? 0 : 2;
+    }
+    if (error instanceof SpecboundError) {
+      return reportError(error, io);
     }
     throw error;
   }
@@ -40,9 +118,7 @@ export async function toExitCode(run: () => Promise<number>, io: CliIO): Promise
     return await run();
   } catch (error) {
     if (error instanceof SpecboundError) {
-      io.stderr(`error: ${error.message}\n`);
-      if (error.hint) io.stderr(`hint: ${error.hint}\n`);
-      return 2;
+      return reportError(error, io);
     }
     const message = error instanceof Error ? error.message : String(error);
     io.stderr(`internal error: ${message}\n`);

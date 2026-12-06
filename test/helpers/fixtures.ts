@@ -19,9 +19,14 @@ function readTree(root: string, rel = ""): Record<string, string> {
   return files;
 }
 
+/** The files of `test/fixtures/<dir>`, keyed by `/`-separated relative path. */
+export function fixtureFiles(dir: string): Record<string, string> {
+  return readTree(join(FIXTURES, dir));
+}
+
 /** An in-memory snapshot of `test/fixtures/<dir>`. */
 export function fixtureSnapshot(dir: string): RevisionSnapshot {
-  return snap(readTree(join(FIXTURES, dir)));
+  return snap(fixtureFiles(dir));
 }
 
 /** Like `fixtureSnapshot`, with a text edit applied to each named file. */
