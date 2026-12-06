@@ -58,12 +58,12 @@ function inspect(path: string, doc: LoadedDocument): Inspected {
       ? { kind: "swagger" }
       : { kind: "problem", explanation: `unsupported Swagger version ${String(value.swagger)}` };
   }
-  const version = value.openapi;
-  if (typeof version !== "string") {
+  if (!Object.hasOwn(value, "openapi")) {
     return { kind: "problem", explanation: "no openapi version is declared" };
   }
-  if (!SUPPORTED_OPENAPI.test(version)) {
-    return { kind: "problem", explanation: `unsupported OpenAPI version ${version}` };
+  const version = value.openapi;
+  if (typeof version !== "string" || !SUPPORTED_OPENAPI.test(version)) {
+    return { kind: "problem", explanation: `unsupported OpenAPI version ${String(version)}` };
   }
   return { kind: "spec", spec: { path, doc, format: "openapi", version } };
 }

@@ -64,4 +64,10 @@ describe("discoverSpecs", () => {
     const d = await discoverSpecs({ ...base, paths: () => [], read: base.read }, null);
     expect(d.specs).toEqual([]);
   });
+
+  it("reports a non-string openapi value as an unsupported version", async () => {
+    const d = await discoverSpecs(snap({ "openapi.yaml": "openapi: 3.1\n" }), null);
+    expect(d.specs).toEqual([]);
+    expect(d.unassessable[0]?.explanation).toBe("unsupported OpenAPI version 3.1");
+  });
 });

@@ -17,6 +17,60 @@ export interface SchemaRef {
 const MAX_NODES = 50_000;
 const MAX_SCHEMA_DEPTH = 8;
 
+/** Where a node sits: structural, a schema at nesting `depth`, or a container of schemas. */
+type Position =
+  | { kind: "struct" }
+  | { kind: "schema"; depth: number }
+  | { kind: "map"; depth: number }
+  | { kind: "list"; depth: number }
+  | { kind: "cut" };
+
+const STRUCT: Position = { kind: "struct" };
+const SINGLE_SCHEMA = new Set([
+  "items",
+  "additionalProperties",
+  "not",
+  "if",
+  "then",
+  "else",
+  "contains",
+  "propertyNames",
+  "unevaluatedProperties",
+  "unevaluatedItems",
+]);
+const SCHEMA_MAPS = new Set([
+  "properties",
+  "$defs",
+  "definitions",
+  "patternProperties",
+  "dependentSchemas",
+]);
+const SCHEMA_LISTS = new Set(["allOf", "oneOf", "anyOf", "prefixItems"]);
+
+function childPosition(position: Position, key: string): Position {
+  switch (position.kind) {
+    case "struct":
+      return key === "schema" ? { kind: "schema", depth: 1 } : STRUCT;
+    case "schema":
+      if (SINGLE_SCHEMA.has(key)) {
+        return nextSchema(position.depth);
+      }
+      if (SCHEMA_MAPS.has(key)) {
+        return { kind: "map", depth: position.depth };
+      }
+      return SCHEMA_LISTS.has(key) ? { kind: "list", depth: position.depth } : STRUCT;
+    case "map":
+    case "list":
+      return nextSchema(position.depth);
+    default:
+      return position;
+  }
+}
+
+function nextSchema(depth: number): Position {
+  return depth + 1 > MAX_SCHEMA_DEPTH ? { kind: "cut" } : { kind: "schema", depth: depth + 1 };
+}
+
 interface Walk {
   nodes: number;
   stack: string[];
@@ -154,14 +208,14 @@ export class RefResolver {
   }
 
   async resolveDeep(value: JsonValue, at: { path: string; pointer: string }): Promise<JsonValue> {
-    return this.#walk(value, at.path, { nodes: 0, stack: [] }, 0, `${at.path}#${at.pointer}`);
+    return this.#walk(value, at.path, { nodes: 0, stack: [] }, STRUCT, `${at.path}#${at.pointer}`);
   }
 
   async #walk(
     value: JsonValue,
     path: string,
     walk: Walk,
-    depth: number,
+    position: Position,
     origin: string,
   ): Promise<JsonValue> {
     if (typeof value !== "object" || value === null) {
@@ -169,40 +223,40 @@ export class RefResolver {
     }
     walk.nodes += 1;
     if (walk.nodes > MAX_NODES) {
-      return marker(
-        typeof (value as { $ref?: JsonValue }).$ref === "string"
-          ? String((value as { $ref: string }).$ref)
-          : origin,
-        "limit",
-      );
-    }
-    if (depth > MAX_SCHEMA_DEPTH) {
-      return value;
+      const ref = (value as { $ref?: JsonValue }).$ref;
+      return marker(typeof ref === "string" ? ref : origin, "limit");
     }
     if (Array.isArray(value)) {
       const items: JsonValue[] = [];
-      for (const item of value) {
-        items.push(await this.#walk(item, path, walk, depth + 1, origin));
+      for (const [index, item] of value.entries()) {
+        items.push(
+          await this.#walk(item, path, walk, childPosition(position, String(index)), origin),
+        );
       }
       return items;
     }
     const result: { [key: string]: JsonValue } = {};
     for (const [key, child] of Object.entries(value)) {
       if (key !== "$ref") {
-        result[key] = await this.#walk(child, path, walk, depth + 1, origin);
+        result[key] = await this.#walk(child, path, walk, childPosition(position, key), origin);
       }
     }
     if (!Object.hasOwn(value, "$ref")) {
       return result;
     }
-    const resolved = await this.#resolveRef(value.$ref as JsonValue, path, walk, depth);
+    const resolved = await this.#resolveRef(value.$ref as JsonValue, path, walk, position);
     if (isMarker(resolved) || !isPlainObject(resolved)) {
       return resolved;
     }
     return { ...resolved, ...result };
   }
 
-  async #resolveRef(ref: JsonValue, from: string, walk: Walk, depth: number): Promise<JsonValue> {
+  async #resolveRef(
+    ref: JsonValue,
+    from: string,
+    walk: Walk,
+    position: Position,
+  ): Promise<JsonValue> {
     if (typeof ref !== "string") {
       return marker(JSON.stringify(ref) ?? String(ref), "invalid");
     }
@@ -225,13 +279,16 @@ export class RefResolver {
     if (name !== undefined) {
       return { schemaRef: `${target.path}#${target.pointer}`, name };
     }
+    if (position.kind === "cut") {
+      return marker(ref, "limit");
+    }
     const key = `${target.path}#${target.pointer}`;
     if (walk.stack.includes(key)) {
       return marker(ref, "recursive");
     }
     walk.stack.push(key);
     try {
-      return await this.#walk(found, target.path, walk, depth + 1, key);
+      return await this.#walk(found, target.path, walk, position, key);
     } finally {
       walk.stack.pop();
     }

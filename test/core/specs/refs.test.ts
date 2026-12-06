@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { JsonValue } from "../../../src/core/json.js";
 import { RefResolver } from "../../../src/core/specs/refs.js";
 import { snap } from "../../helpers/snapshot.js";
 
@@ -8,6 +9,17 @@ const files = {
     "openapi: 3.1.0\ncomponents:\n  parameters:\n    Limit: {name: limit, in: query}\n    'a{b}': {name: braced, in: query}\n  schemas:\n    User: {type: object}\npaths:\n  /users: {summary: s}\n",
   "api/common.yaml": "Offset: {name: offset, in: query}\n",
 };
+
+function at_(value: JsonValue | undefined, ...keys: string[]): JsonValue | undefined {
+  let current = value;
+  for (const key of keys) {
+    if (typeof current !== "object" || current === null) {
+      return undefined;
+    }
+    current = (current as Record<string, JsonValue>)[key];
+  }
+  return current;
+}
 
 describe("RefResolver", () => {
   it("inlines parameters, keeps named schemas as schemaRef, marks the rest", async () => {
@@ -68,7 +80,7 @@ describe("RefResolver", () => {
   it("stops after 50,000 nodes with a limit marker", async () => {
     const r = new RefResolver(snap(files));
     const big = Array.from({ length: 50_001 }, () => ({ a: 1 }));
-    const out = (await r.resolveDeep(big, at)) as unknown[];
+    const out = await r.resolveDeep(big, at);
     expect(JSON.stringify(out)).toContain('"cause":"limit"');
   });
 
@@ -86,5 +98,98 @@ describe("RefResolver", () => {
     await r.resolveDeep({ $ref: "common.yaml#/Offset" }, at);
     expect(reads).toBe(1);
     expect(await r.document("nope.yaml")).toBeNull();
+  });
+
+  describe("depth", () => {
+    const op = { path: "api/openapi.yaml", pointer: "/paths/~1users/get" };
+    const specFiles = {
+      "api/openapi.yaml": [
+        "openapi: 3.1.0",
+        "components:",
+        "  schemas:",
+        "    Page: {type: object}",
+        "    Error: {type: object}",
+        "  responses:",
+        "    Err:",
+        "      content:",
+        "        application/json:",
+        "          schema:",
+        "            type: object",
+        "            properties:",
+        "              errors:",
+        "                type: array",
+        "                items: {$ref: '#/components/schemas/Error'}",
+        "",
+      ].join("\n"),
+      "api/other.yaml":
+        "Resp:\n  content:\n    application/json:\n      schema:\n        items: {$ref: '#/Local'}\nLocal: {type: string}\n",
+    };
+    const page = { $ref: "#/components/schemas/Page" };
+
+    it("keeps named refs as schemaRef deep inside a response", async () => {
+      const r = new RefResolver(snap(specFiles));
+      const out = await r.resolveDeep(
+        {
+          responses: {
+            "200": {
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    properties: { meta: { properties: { page: { items: page } } } },
+                  },
+                },
+              },
+            },
+          },
+        },
+        op,
+      );
+      expect(
+        at_(
+          out,
+          "responses",
+          "200",
+          "content",
+          "application/json",
+          "schema",
+          "properties",
+          "meta",
+          "properties",
+          "page",
+          "items",
+        ),
+      ).toEqual({ schemaRef: "api/openapi.yaml#/components/schemas/Page", name: "Page" });
+    });
+
+    it("resolves refs inside an inlined response", async () => {
+      const r = new RefResolver(snap(specFiles));
+      const out = await r.resolveDeep({ $ref: "#/components/responses/Err" }, op);
+      expect(
+        at_(out, "content", "application/json", "schema", "properties", "errors", "items"),
+      ).toEqual({
+        schemaRef: "api/openapi.yaml#/components/schemas/Error",
+        name: "Error",
+      });
+    });
+
+    it("resolves refs of an inlined file against that file", async () => {
+      const r = new RefResolver(snap(specFiles));
+      const out = await r.resolveDeep({ $ref: "other.yaml#/Resp" }, op);
+      expect(at_(out, "content", "application/json", "schema", "items")).toEqual({
+        type: "string",
+      });
+    });
+
+    it("marks refs below inline schema depth 8 as limit", async () => {
+      const r = new RefResolver(snap(specFiles));
+      let schema: JsonValue = { $ref: "#/components/responses/Err" };
+      for (let i = 0; i < 10; i++) {
+        schema = { items: schema };
+      }
+      const out = await r.resolveDeep({ schema }, op);
+      expect(JSON.stringify(out)).toContain('"cause":"limit"');
+      expect(JSON.stringify(out)).not.toContain('"$ref"');
+    });
   });
 });
