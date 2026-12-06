@@ -19,7 +19,16 @@ export { SpecboundError } from "./errors.js";
 export type { GateDecision, GateMode } from "./gate.js";
 export { decideGate } from "./gate.js";
 export type { Notice } from "./notices.js";
-export { GitError, gitRoot, readCommit, readWorkingTree, resolveCommit } from "./revision/git.js";
+export {
+  GitError,
+  gitRoot,
+  mergeBase,
+  readCommit,
+  readWorkingTree,
+  remoteUrl,
+  resolveCommit,
+} from "./revision/git.js";
+export { normalizeRemoteUrl } from "./revision/remote.js";
 export type { RevisionSnapshot } from "./revision/snapshot.js";
 export { WORKING_TREE } from "./revision/snapshot.js";
 export type { SpecProblem } from "./specs/discover.js";

@@ -2,13 +2,21 @@ import { execFile } from "node:child_process";
 import { lstat, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { SpecboundError } from "../errors.js";
+import { normalizeRemoteUrl } from "./remote.js";
 import { isSafeRepoPath, type RevisionSnapshot, WORKING_TREE } from "./snapshot.js";
 
 const MAX_BUFFER = 256 * 1024 * 1024;
 
 export class GitError extends Error {
-  constructor(message: string) {
+  /** git's exit code, when it ran and failed. */
+  readonly exitCode: number | undefined;
+  /** git ran and failed without printing anything to stderr. */
+  readonly silent: boolean;
+
+  constructor(message: string, exitCode?: number, silent = false) {
     super(message);
+    this.exitCode = exitCode;
+    this.silent = silent;
     this.name = "GitError";
   }
 }
@@ -69,7 +77,14 @@ export function runGit(args: string[], cwd: string): Promise<Buffer> {
             ),
           );
         } else {
-          reject(new GitError(gitMessage(stderr, error.message)));
+          const code = (error as NodeJS.ErrnoException).code;
+          reject(
+            new GitError(
+              gitMessage(stderr, error.message),
+              typeof code === "number" ? code : undefined,
+              stderr.toString("utf8").trim() === "",
+            ),
+          );
         }
       },
     );
@@ -109,6 +124,36 @@ export async function resolveCommit(repoDir: string, ref: string): Promise<strin
       message === "Needed a single revision" ? `unknown revision: ${ref}` : null,
     );
   }
+}
+
+/** The best common ancestor of `head` and `ref`, as a full SHA. */
+export async function mergeBase(repoDir: string, head: string, ref: string): Promise<string> {
+  await resolveCommit(repoDir, ref);
+  try {
+    const out = await runGit(["merge-base", "--end-of-options", head, ref], repoDir);
+    return out.toString("utf8").trim();
+  } catch (error) {
+    if (error instanceof GitError && error.exitCode === 1 && error.silent) {
+      throw new SpecboundError(
+        "usage",
+        `no merge base between ${head} and ${ref}`,
+        "the history may be shallow: fetch more history (git fetch --unshallow) or pass --base-commit",
+      );
+    }
+    throw usageError(error, () => null);
+  }
+}
+
+/** The normalized URL of the `origin` remote; null when there is none or it is not remote. */
+export async function remoteUrl(repoDir: string): Promise<string | null> {
+  let out: Buffer;
+  try {
+    out = await runGit(["remote", "get-url", "origin"], repoDir);
+  } catch (error) {
+    if (error instanceof GitError) return null;
+    throw error;
+  }
+  return normalizeRemoteUrl(out.toString("utf8"));
 }
 
 function splitNul(buffer: Buffer): string[] {
