@@ -1,0 +1,43 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import Ajv2020 from "ajv/dist/2020.js";
+
+export type ContractName = "catalog" | "control" | "config";
+
+// Both src/core/contracts (tests) and dist/core/contracts (built CLI) sit three
+// levels below the package root, which ships the `contracts` directory.
+export const CONTRACTS_DIR = join(
+  dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "..",
+  "..",
+  "contracts",
+);
+
+type Validator = ReturnType<InstanceType<typeof Ajv2020.default>["compile"]>;
+
+const validators = new Map<ContractName, Validator>();
+let ajv: InstanceType<typeof Ajv2020.default> | undefined;
+
+function validatorFor(name: ContractName): Validator {
+  let validator = validators.get(name);
+  if (!validator) {
+    ajv ??= new Ajv2020.default({ allErrors: true, strict: true });
+    const schema = JSON.parse(readFileSync(join(CONTRACTS_DIR, `${name}.schema.json`), "utf8"));
+    validator = ajv.compile(schema);
+    validators.set(name, validator);
+  }
+  return validator;
+}
+
+/** Error messages (`<instancePath> <message>`); an empty list means valid. */
+export function validateContract(name: ContractName, value: unknown): string[] {
+  const validate = validatorFor(name);
+  if (validate(value)) {
+    return [];
+  }
+  return (validate.errors ?? []).map(
+    (e) => `${e.instancePath || "/"} ${e.message ?? "is invalid"}`,
+  );
+}

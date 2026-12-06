@@ -1,0 +1,9 @@
+id: SEC-001
+title: Every operation requires authentication
+remediation: Add a security requirement to the operation or globally, or record a deviation with a justification.
+appliesTo:
+  kind: api.operation
+capability: openapi.operation/v1
+assertions:
+  - operator: notEmpty
+    path: effectiveSecurity
