@@ -13,10 +13,17 @@ export function escapeMarkdown(text: string): string {
       .replace(/\s+/g, " ")
       // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are dropped on purpose
       .replace(/[\u0000-\u001f\u007f-\u009f]/g, "")
+      // GitHub autolinks bare URLs and `www.` hosts, so break `://` and `www.`.
+      .replace(/:(?=\/\/)/g, `:${WORD_JOINER}`)
+      .replace(/www(?=\.)/gi, `$&${WORD_JOINER}`)
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
-      .replace(/[\\`*_{}[\]()#+\-.!|~]/g, (char) => `\\${char}`)
+      // GitHub links `#123` and `owner/repo#1` on the rendered text, where a backslash is gone,
+      // so a `#` also gets a word joiner after it. `=` would underline the line as a heading.
+      .replace(/[\\`*_{}[\]()#+\-.!|~=]/g, (char) =>
+        char === "#" ? `\\#${WORD_JOINER}` : `\\${char}`,
+      )
       .replace(/@/g, `@${WORD_JOINER}`)
   );
 }
@@ -87,6 +94,18 @@ function comparisonSections(report: Report): { heading: string; blocks: string[]
       report.removals.map((r) => `- ${e(r.selector)} (${e(r.spec)}:${r.line})`),
     ),
   ];
+  // Under --gate all the existing findings block, so they are listed openly and counted like a
+  // single revision's violations, as the text report does.
+  if (report.gate === "all") {
+    blocks.push(...section("Existing violations", existing.map(item)));
+    const violations = report.findings.filter(
+      (finding) => finding.blocking && finding.determination.reason === "fail",
+    ).length;
+    return {
+      heading: violations === 0 ? "No violations" : plural(violations, "violation"),
+      blocks,
+    };
+  }
   if (existing.length > 0) {
     blocks.push(
       `<details><summary>${existing.length} existing</summary>`,
@@ -120,8 +139,13 @@ function singleSections(report: Report): { heading: string; blocks: string[] } {
 export function renderMarkdown(report: Report): string {
   const comparing = report.base !== null && !report.adoption;
   const { heading, blocks } = comparing ? comparisonSections(report) : singleSections(report);
+  // "No violations" must not stand beside a blocked outcome (undetermined, coverage loss, ...).
+  const outcome =
+    report.outcome.blocked && heading.startsWith("No ")
+      ? `Blocked: ${plural(report.outcome.blocking, "blocking item")}`
+      : heading;
   const paragraphs = [
-    `## ${TOOL_NAME}: ${report.adoption ? "Adoption mode: nothing blocks" : heading}`,
+    `## ${TOOL_NAME}: ${report.adoption ? "Adoption mode: nothing blocks" : outcome}`,
   ];
   if (report.adoption) {
     paragraphs.push(`The base has no \`${CONFIG_FILE}\` yet; the head configuration is used.`);

@@ -114,7 +114,7 @@ describe("escapeMarkdown", () => {
 
   it("backslash-escapes every markdown punctuation character", () => {
     expect(escapeMarkdown("\\`*_{}[]()#+-.!|~")).toBe(
-      "\\\\\\`\\*\\_\\{\\}\\[\\]\\(\\)\\#\\+\\-\\.\\!\\|\\~",
+      "\\\\\\`\\*\\_\\{\\}\\[\\]\\(\\)\\#⁠\\+\\-\\.\\!\\|\\~",
     );
     expect(escapeMarkdown("a&b")).toBe("a&amp;b");
   });
@@ -165,7 +165,7 @@ describe("renderMarkdown", () => {
     expect([...at].sort((a, b) => a - b)).toEqual(at);
     expect(out).toContain("org\\.example\\.rest\\-basics 1\\.0\\.0 (3f2c1a9)");
     expect(out).toMatch(
-      /\*\*OP\\-001\*\* Title of OP\\-001: GET \/users \(api\/openapi\\\.yaml:14\)<br>\n {2}required \\# field &lt;x&gt;<br>\n {2}Fix: Add an operationId\\\./,
+      /\*\*OP\\-001\*\* Title of OP\\-001: GET \/users \(api\/openapi\\\.yaml:14\)<br>\n {2}required \\#\u2060 field &lt;x&gt;<br>\n {2}Fix: Add an operationId\\\./,
     );
     const existing = out.slice(out.indexOf("<details>"));
     expect(existing).toContain("OP\\-005");
@@ -176,9 +176,9 @@ describe("renderMarkdown", () => {
     const out = renderMarkdown(buildReport(run(headA, baseA)));
     const section = out.slice(out.indexOf("### Accepted"));
     expect(section).not.toMatch(/<b>|\[ticket\]\(|@team/);
-    expect(section).toContain("\\[ticket\\]\\(https://evil\\)");
+    expect(section).toContain("\\[ticket\\]\\(https:⁠//evil\\)");
     expect(section).toContain("@\u2060team");
-    expect(section).toContain("&lt;b&gt;x&lt;/b&gt; \\# big");
+    expect(section).toContain("&lt;b&gt;x&lt;/b&gt; \\#\u2060 big");
     for (const line of section.split("\n"))
       expect(line).not.toMatch(/^#{1,6} (?!Accepted|Removed)/);
   });
@@ -224,5 +224,80 @@ describe("renderMarkdown", () => {
     expect(out.startsWith("## specbound: Adoption mode: nothing blocks\n\n")).toBe(true);
     expect(out).toContain(".specbound.yaml");
     expect(out).toContain("### Violations (1)");
+  });
+});
+
+describe("escapeMarkdown links and headings", () => {
+  it.each(["https://3405803781/", "[x](https://evil)", "Www.Evil.example", "#123", "owner/repo#1"])(
+    "leaves no autolink or reference in %s",
+    (input) => {
+      const out = escapeMarkdown(input);
+      expect(out).not.toContain("://");
+      expect(out).not.toMatch(/www\\?\./i);
+      expect(out).not.toMatch(/#[A-Za-z0-9]/);
+    },
+  );
+
+  it("escapes equals signs", () => {
+    expect(escapeMarkdown("===")).toBe("\\=\\=\\=");
+  });
+
+  it("a finding explained by === does not become a setext heading", () => {
+    const head = assessment("working-tree", {
+      findings: [finding("OP-001", { explanation: "===" })],
+    });
+    const out = renderMarkdown(buildReport(run(head, null)));
+    for (const line of out.split("\n")) expect(line.trim()).not.toMatch(/^=+$/);
+  });
+});
+
+describe("renderMarkdown gate all", () => {
+  it("lists existing violations openly", () => {
+    const base = assessment(BASE_SHA, { findings: [finding("OP-005")] });
+    const head = assessment("working-tree", { findings: [finding("OP-005")] });
+    const comparison = compare(base, head);
+    const report = buildReport(
+      run(head, base, { gate: "all", decision: decideGate({ head, comparison }, "all", "warn") }),
+    );
+    expect(report.outcome.blocked).toBe(true);
+    const out = renderMarkdown(report);
+    expect(out.startsWith("## specbound: 1 violation\n")).toBe(true);
+    expect(out).toContain("### Existing violations (1)");
+    expect(out).not.toContain("<details>");
+  });
+
+  it("the heading never says No while something blocks", () => {
+    const heads = [
+      assessment("working-tree", {}),
+      assessment("working-tree", { findings: [finding("OP-005")] }),
+      assessment("working-tree", { findings: [finding("OP-005", { reason: "undetermined" })] }),
+      assessment("working-tree", {
+        unassessable: [{ path: "a.yaml", pointer: "", explanation: "x" }],
+      }),
+    ];
+    const bases = [
+      null,
+      assessment(BASE_SHA, {}),
+      assessment(BASE_SHA, { findings: [finding("OP-005")] }),
+    ];
+    for (const head of heads) {
+      for (const base of bases) {
+        for (const gate of ["new", "all", "none"] as const) {
+          if (base === null && gate === "new") continue;
+          for (const undetermined of ["warn", "fail"] as const) {
+            const comparison = base === null ? null : compare(base, head);
+            const report = buildReport(
+              run(head, base, {
+                gate,
+                undetermined,
+                decision: decideGate({ head, comparison }, gate, undetermined),
+              }),
+            );
+            const first = renderMarkdown(report).split("\n")[0] ?? "";
+            if (report.outcome.blocked) expect(first, first).not.toMatch(/: No /);
+          }
+        }
+      }
+    }
   });
 });
