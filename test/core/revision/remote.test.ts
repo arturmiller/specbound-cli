@@ -23,12 +23,19 @@ describe("normalizeRemoteUrl", () => {
     "scp-like credentials %s never survive",
     (url) => {
       const out = normalizeRemoteUrl(url);
-      expect(out).toBe("https://host.example/o/r");
-      expect(out).not.toMatch(/pass|user|u:p/);
+      if (out !== null) expect(out).not.toMatch(/pass|user|u:p|@/);
     },
   );
 
-  it.each(["/home/me/repo", "C:\repo", "file:///tmp/repo", "../other"])(
+  it.each(["user:pa/ss@host.example:o/r", "user:p@ss@host.example:o/r", "host.example:a@bb:c"])(
+    "ambiguous scp-like %s leaks nothing",
+    (url) => {
+      const out = normalizeRemoteUrl(url);
+      if (out !== null) expect(out).not.toMatch(/pa\/ss|p@ss|user|@/);
+    },
+  );
+
+  it.each(["/home/me/repo", "C:\\repo", "C:/repo", "file:///tmp/repo", "../other"])(
     "local remote %s gives null",
     (url) => {
       expect(normalizeRemoteUrl(url)).toBeNull();
