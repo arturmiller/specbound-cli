@@ -2,7 +2,7 @@ import { Command, CommanderError, Option } from "commander";
 import { SpecboundError } from "../core/index.js";
 import { CONFIG_FILE, ISSUES_URL, TOOL_NAME } from "../names.js";
 import { type CheckOptions, runCheck } from "./check.js";
-import { escapeControl } from "./render/escape.js";
+import { escapeControl, neutraliseWorkflowCommands } from "./render/escape.js";
 import { packageVersion } from "./version.js";
 
 export interface CliIO {
@@ -36,6 +36,18 @@ function collect(value: string, previous: string[] = []): string[] {
 }
 
 /**
+ * `io` whose output cannot carry a GitHub workflow command, wherever repository content lands in
+ * a line. Every write starts at the beginning of a line.
+ */
+function guarded(io: CliIO): CliIO {
+  return {
+    ...io,
+    stdout: (text) => io.stdout(neutraliseWorkflowCommands(text)),
+    stderr: (text) => io.stderr(neutraliseWorkflowCommands(text)),
+  };
+}
+
+/**
  * Print a usage or configuration error with its hint; returns exit code 2. Messages can quote
  * repository content (configuration, catalogs, Git output), so their control characters are
  * escaped.
@@ -46,7 +58,8 @@ function reportError(error: SpecboundError, io: CliIO): number {
   return 2;
 }
 
-export async function main(argv: string[], io: CliIO): Promise<number> {
+export async function main(argv: string[], unguarded: CliIO): Promise<number> {
+  const io = guarded(unguarded);
   let exitCode = 0;
   const program = new Command()
     .name(TOOL_NAME)
@@ -118,7 +131,8 @@ export async function main(argv: string[], io: CliIO): Promise<number> {
   }
 }
 
-export async function toExitCode(run: () => Promise<number>, io: CliIO): Promise<number> {
+export async function toExitCode(run: () => Promise<number>, unguarded: CliIO): Promise<number> {
+  const io = guarded(unguarded);
   try {
     return await run();
   } catch (error) {
