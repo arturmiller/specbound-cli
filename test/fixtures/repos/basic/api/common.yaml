@@ -1,0 +1,4 @@
+Offset:
+  name: offset
+  in: query
+  description: Number of items to skip
