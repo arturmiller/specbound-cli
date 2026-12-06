@@ -14,3 +14,18 @@ export function isSafeRepoPath(path: string): boolean {
   }
   return path.split("/").every((segment) => segment !== "" && segment !== "." && segment !== "..");
 }
+
+/** A view of `snapshot` limited to files under `dir`, with paths relative to it. */
+export function narrowSnapshot(snapshot: RevisionSnapshot, dir: string): RevisionSnapshot {
+  const prefix = `${dir}/`;
+  return {
+    id: snapshot.id,
+    paths: () =>
+      snapshot
+        .paths()
+        .filter((path) => path.startsWith(prefix))
+        .map((path) => path.slice(prefix.length)),
+    read: (path) =>
+      isSafeRepoPath(path) ? snapshot.read(prefix + path) : Promise.resolve(undefined),
+  };
+}
