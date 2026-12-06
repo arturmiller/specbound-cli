@@ -72,7 +72,7 @@ describe("assess", () => {
       "POST /users",
       "GET /health",
       "schema:User",
-      "schema:Error",
+      "schema:Address",
     ]);
   });
 
