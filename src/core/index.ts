@@ -21,6 +21,10 @@ export { SpecboundError } from "./errors.js";
 export type { GateDecision, GateMode } from "./gate.js";
 export { decideGate } from "./gate.js";
 export type { Notice } from "./notices.js";
+export type { Origin } from "./observations/capabilities.js";
+export { isBuiltinCapability } from "./observations/capabilities.js";
+export type { ImportedObservation, ObservationImport } from "./observations/import.js";
+export { parseObservationImport } from "./observations/import.js";
 export type { Report, ReportFinding, ReportProblem, RunInput } from "./report/report.js";
 export { buildReport, REPORT_SCHEMA_VERSION } from "./report/report.js";
 export {

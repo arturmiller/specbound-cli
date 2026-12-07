@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020.js";
 import { CATALOG_API_VERSION } from "../../names.js";
 
-export type ContractName = "catalog" | "control" | "config" | "report";
+export type ContractName = "catalog" | "control" | "config" | "report" | "observation-import";
 
 // Both src/core/contracts (tests) and dist/core/contracts (built CLI) sit three
 // levels below the package root, which ships the `contracts` directory.
