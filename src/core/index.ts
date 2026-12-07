@@ -36,4 +36,6 @@ export { normalizeRemoteUrl } from "./revision/remote.js";
 export type { RevisionSnapshot } from "./revision/snapshot.js";
 export { WORKING_TREE } from "./revision/snapshot.js";
 export type { SpecProblem } from "./specs/discover.js";
+export type { SubjectAddress } from "./specs/selector.js";
+export { matchSubjects, pointerSelector } from "./specs/selector.js";
 export type { Subject, SubjectKind } from "./specs/subjects.js";
