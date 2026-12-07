@@ -59,6 +59,14 @@ The text report goes to stdout. Machine-readable outputs go to files:
 
 Exit codes: `0` nothing blocks, `1` something blocks, `2` usage or configuration error, `3` internal error.
 
+### Explain
+
+```sh
+specbound explain CONTROL [--catalog SOURCE]...
+```
+
+`explain` shows a control in readable form: title, catalog, severity, what it applies to, capability, rationale, remediation, docs URL and its assertions (children of `all`, `any`, `every` and `some` are indented). Catalogs come from `--catalog` or the profile; `CONTROL` is an id or `catalog-id:ID`. An unknown or ambiguous control exits `2`.
+
 ### Inspect
 
 `specbound inspect` shows catalog authors what assertions are written against. It always reads the working tree.

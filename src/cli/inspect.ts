@@ -108,7 +108,11 @@ export async function runInspectEval(
     repoDir: tree.repoDir,
     repoSnapshot: tree.snapshot,
   });
-  const catalogs = await loadCatalogs(catalogSources(options, tree.config, io.env), store, io);
+  const catalogs = await loadCatalogs(
+    catalogSources(options, tree.config, io.env, "inspect eval"),
+    store,
+    io,
+  );
   const { catalog, control } = oneControl(catalogs, controlText);
   const collected = await collect(tree, imports, catalogs, io);
   const subject = oneSubject(collected.subjects, selector, options.spec);

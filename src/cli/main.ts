@@ -2,6 +2,7 @@ import { Command, CommanderError, Option } from "commander";
 import { SpecboundError, type SubjectKind } from "../core/index.js";
 import { CONFIG_FILE, ISSUES_URL, TOOL_NAME } from "../names.js";
 import { type CheckOptions, runCheck } from "./check.js";
+import { runExplain } from "./explain.js";
 import { runInspectEval, runInspectObservations, runInspectSubjects } from "./inspect.js";
 import { escapeControl, neutraliseWorkflowCommands } from "./render/escape.js";
 import { packageVersion } from "./version.js";
@@ -168,6 +169,25 @@ export async function main(argv: string[], unguarded: CliIO): Promise<number> {
           sarif: options.sarif,
           markdown: options.markdown,
         },
+        io,
+      );
+    });
+
+  program
+    .command("explain")
+    .description("show a control: severity, rationale, remediation, applicability and assertions")
+    .argument("<control>", "the control: ID or catalog-id:ID")
+    .option("--catalog <source>", "catalog source, repeatable; replaces the profile", collect)
+    .action(async (control: string, _options: unknown, command: Command) => {
+      const options = command.optsWithGlobals<InspectCommandOptions>();
+      exitCode = await runExplain(
+        {
+          repo: options.repo,
+          config: options.config,
+          catalog: options.catalog ?? [],
+          offline: options.offline === true,
+        },
+        control,
         io,
       );
     });

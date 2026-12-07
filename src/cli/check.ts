@@ -178,7 +178,7 @@ export async function runCheck(options: CheckOptions, io: CliIO): Promise<number
     io.cwd,
   );
   const { config } = configuration;
-  const sources = catalogSources(options, config, io.env);
+  const sources = catalogSources(options, config, io.env, "check");
   if (isCI(io.env) && sources.some((source) => source.kind === "path")) {
     io.stderr("warning: path: catalogs are meant for catalog development\n");
   }

@@ -73,6 +73,7 @@ export function catalogSources(
   options: { catalog: string[] },
   config: Config | null,
   env: CliIO["env"],
+  command: string,
 ): CatalogSource[] {
   if (options.catalog.length > 0) {
     // SPECBOUND_ALLOW_FILE_URLS=1 is a test-only switch and unsupported: it lets tests use
@@ -84,7 +85,7 @@ export function catalogSources(
     throw new SpecboundError(
       "config",
       `no ${CONFIG_FILE} found`,
-      `try: ${TOOL_NAME} check --catalog <source>`,
+      `try: ${TOOL_NAME} ${command} --catalog <source>`,
     );
   }
   return config.profile;
