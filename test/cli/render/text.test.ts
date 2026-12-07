@@ -254,6 +254,33 @@ describe("renderText", () => {
     expect(lines.at(-2)).toBe("ok: nothing blocks");
   });
 
+  it("shows the origin of an imported finding", () => {
+    const head = assessment("working-tree", {
+      findings: [
+        finding("LINT-001", {
+          explanation: "clean: expected true, got false",
+          remediation: "Fix the lint errors.",
+          capability: "acme.lint/v1",
+          origin: { kind: "import", name: "acme-lint", version: "1.0.0" },
+        }),
+        finding("LINT-002", {
+          capability: "acme.lint/v1",
+          origin: { kind: "import", name: "acme\u001b[2J-lint", version: null },
+        }),
+      ],
+    });
+    const lines = textOf(buildReport(run(head, null))).split("\n");
+    const explained = lines.indexOf("    clean: expected true, got false");
+    expect(lines.slice(explained, explained + 3)).toEqual([
+      "    clean: expected true, got false",
+      "    observation from acme-lint 1.0.0",
+      "    fix: Fix the lint errors.",
+    ]);
+    const second = lines.indexOf("    LINT-002 is violated");
+    expect(lines[second + 1]).toBe("    observation from acme\\u001b[2J-lint");
+    expect(textOf(buildReport(run(headAssessment, null)))).not.toContain("observation from");
+  });
+
   it("escapes control characters from the repository and the refs", () => {
     const esc = "\u001b[2J";
     const baseA = assessment(BASE_SHA, {

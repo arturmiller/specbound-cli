@@ -1,5 +1,6 @@
 import type { Notice, Report, ReportFinding, ReportProblem } from "../../core/index.js";
 import { CONFIG_FILE, TOOL_NAME } from "../../names.js";
+import { originText } from "./text.js";
 
 const WORD_JOINER = "\u2060";
 
@@ -43,7 +44,9 @@ function head(finding: ReportFinding): string {
 }
 
 function item(finding: ReportFinding): string {
-  const lines = [head(finding), e(finding.explanation)];
+  const origin = originText(finding);
+  const explanation = e(finding.explanation) + (origin === null ? "" : ` · ${e(origin)}`);
+  const lines = [head(finding), explanation];
   if (finding.remediation !== null) lines.push(`Fix: ${e(finding.remediation)}`);
   return `- ${lines.join("<br>\n  ")}`;
 }

@@ -21,6 +21,7 @@ function assessment(parts: {
   findings?: Finding[];
   subjects?: SubjectRef[];
   unassessable?: SpecProblem[];
+  importedCapabilities?: string[];
 }): Assessment {
   return {
     revision: "r",
@@ -32,7 +33,7 @@ function assessment(parts: {
     findings: parts.findings ?? [],
     subjects: parts.subjects ?? [],
     notices: [],
-    importedCapabilities: [],
+    importedCapabilities: parts.importedCapabilities ?? [],
   };
 }
 
@@ -42,6 +43,7 @@ function finding(
     reason?: "fail" | "undetermined";
     deviation?: boolean;
     on?: SubjectRef;
+    capability?: string;
   } = {},
 ): Finding {
   const on = options.on ?? USERS;
@@ -57,8 +59,11 @@ function finding(
     explanation: "e",
     location: { path: on.spec, line: 1 },
     deviation: options.deviation ? { justification: "j", path: on.spec, line: 1 } : null,
-    capability: "openapi.operation/v1",
-    origin: { kind: "built-in" },
+    capability: options.capability ?? "openapi.operation/v1",
+    origin:
+      options.capability === undefined
+        ? { kind: "built-in" }
+        : { kind: "import", name: "acme-lint", version: null },
   };
 }
 
@@ -226,5 +231,68 @@ describe("compare", () => {
       assessment({ findings: [headFirst, headSecond], subjects: [DOC, USERS, LEGACY] }),
     );
     expect(c.findings.map((x) => x.finding.fingerprint)).toEqual(["a", "b", "gone"]);
+  });
+
+  describe("imported capabilities", () => {
+    const LINT = "acme.lint/v1";
+
+    it("a violation on a capability imported only at the head is not compared", () => {
+      const violation = finding("v", { capability: LINT });
+      const undetermined = finding("u", { capability: LINT, reason: "undetermined", on: LEGACY });
+      const builtIn = finding("b");
+      const c = compare(
+        assessment({ subjects: [DOC, USERS, LEGACY] }),
+        assessment({
+          findings: [violation, undetermined, builtIn],
+          subjects: [DOC, USERS, LEGACY],
+          importedCapabilities: [LINT],
+        }),
+      );
+      expect(c.findings).toEqual([
+        { classification: "not-compared", at: "head", finding: violation },
+        { classification: "not-compared", at: "head", finding: undetermined },
+        { classification: "new", at: "head", finding: builtIn },
+      ]);
+    });
+
+    it("an accepted finding on such a capability stays accepted", () => {
+      const accepted = finding("a", { capability: LINT, deviation: true });
+      const c = compare(
+        assessment({ subjects: [DOC, USERS] }),
+        assessment({ findings: [accepted], subjects: [DOC, USERS], importedCapabilities: [LINT] }),
+      );
+      expect(c.findings).toEqual([{ classification: "accepted", at: "head", finding: accepted }]);
+    });
+
+    it("base findings on such a capability are left out", () => {
+      const notProvided = finding("np", { capability: LINT, reason: "undetermined" });
+      const builtIn = finding("b");
+      const c = compare(
+        assessment({ findings: [notProvided, builtIn], subjects: [DOC, USERS] }),
+        assessment({ subjects: [DOC, USERS], importedCapabilities: [LINT] }),
+      );
+      expect(c.findings).toEqual([{ classification: "fixed", at: "base", finding: builtIn }]);
+    });
+
+    it("a capability imported on both sides is compared normally", () => {
+      const violation = finding("v", { capability: LINT });
+      const gone = finding("g", { capability: LINT, on: LEGACY });
+      const c = compare(
+        assessment({
+          findings: [gone],
+          subjects: [DOC, USERS, LEGACY],
+          importedCapabilities: [LINT],
+        }),
+        assessment({
+          findings: [violation],
+          subjects: [DOC, USERS, LEGACY],
+          importedCapabilities: [LINT],
+        }),
+      );
+      expect(c.findings).toEqual([
+        { classification: "new", at: "head", finding: violation },
+        { classification: "fixed", at: "base", finding: gone },
+      ]);
+    });
   });
 });

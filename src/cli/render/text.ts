@@ -87,10 +87,21 @@ function findingHead(finding: ReportFinding, c: Colors): string[] {
   return [title + severity, padTo(`    ${subject}`, LOCATION_COLUMN) + location];
 }
 
+/** `observation from <name>[ <version>]` for a finding on imported observations, else null. */
+export function originText(finding: Pick<ReportFinding, "origin">): string | null {
+  const { origin } = finding;
+  if (origin === null || origin.kind !== "import") return null;
+  return origin.version === null
+    ? `observation from ${origin.name}`
+    : `observation from ${origin.name} ${origin.version}`;
+}
+
 function findingBlock(finding: ReportFinding, c: Colors, quiet: boolean): string[] {
   const lines = findingHead(finding, c);
   if (!quiet) {
     lines.push(`    ${e(finding.explanation)}`);
+    const origin = originText(finding);
+    if (origin !== null) lines.push(`    ${e(origin)}`);
     if (finding.remediation !== null) lines.push(...wrap("    fix: ", finding.remediation));
   }
   return lines;

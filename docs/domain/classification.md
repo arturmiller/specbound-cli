@@ -75,3 +75,13 @@ flowchart TD
 - **Base findings inside a head unassessable area** are left out of the
   classification (neither `fixed` nor `removed`); the area is reported as
   coverage loss instead.
+- **Imported capabilities without base observations:** whether the base has
+  observations is decided once per run and capability, not per subject. A
+  capability counts as having base observations when at least one base import
+  observation for it was attached to a subject. A capability that has
+  imported observations attached at the head and none at the base is not
+  compared: every head finding on it that is not accepted is `not-compared`,
+  violations and undetermined findings alike, and base findings on it that
+  are absent at the head are left out of the classification (neither `fixed`
+  nor `removed`). A capability with base observations is compared by the
+  rules above. Not-compared findings block only with `--gate all`.

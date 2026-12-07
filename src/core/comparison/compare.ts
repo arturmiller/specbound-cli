@@ -69,10 +69,19 @@ export function compare(base: Assessment, head: Assessment): Comparison {
   const baseByFingerprint = new Map(base.findings.map((f) => [f.fingerprint, f]));
   const headFingerprints = new Set(head.findings.map((f) => f.fingerprint));
   const headSubjects = new Set(head.subjects.map(subjectKey));
+  // Capabilities with imported observations at the head and none at the base: the base had
+  // nothing to evaluate them on, so neither side's findings on them can be compared.
+  const baseImported = new Set(base.importedCapabilities);
+  const notCompared = new Set(
+    head.importedCapabilities.filter((capability) => !baseImported.has(capability)),
+  );
 
   const findings: ClassifiedFinding[] = head.findings.map((finding) => {
     const baseFinding = baseByFingerprint.get(finding.fingerprint);
     const state = stateOf(finding);
+    if (state !== "accepted" && notCompared.has(finding.capability)) {
+      return { classification: "not-compared", finding, at: "head" };
+    }
     // The base could not assess this part, so its absence there says nothing: not compared.
     if (
       state !== "accepted" &&
@@ -89,7 +98,11 @@ export function compare(base: Assessment, head: Assessment): Comparison {
   });
 
   for (const finding of base.findings) {
-    if (headFingerprints.has(finding.fingerprint) || inArea(finding.subject, head.unassessable)) {
+    if (
+      headFingerprints.has(finding.fingerprint) ||
+      inArea(finding.subject, head.unassessable) ||
+      notCompared.has(finding.capability)
+    ) {
       continue;
     }
     findings.push({

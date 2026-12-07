@@ -28,6 +28,8 @@ interface CheckCommandOptions extends GlobalOptions {
   base?: string;
   baseCommit?: string;
   catalog?: string[];
+  observations?: string[];
+  baseObservations?: string[];
   gate?: CheckOptions["gate"];
   configFrom?: CheckOptions["configFrom"];
   undetermined?: CheckOptions["undetermined"];
@@ -97,6 +99,16 @@ export async function main(argv: string[], unguarded: CliIO): Promise<number> {
     )
     .option("--base-commit <sha>", "compare with exactly this commit")
     .option("--catalog <source>", "catalog source, repeatable; replaces the profile", collect)
+    .option(
+      "--observations <path>",
+      "import file or directory of observations for the head, repeatable",
+      collect,
+    )
+    .option(
+      "--base-observations <path>",
+      "import file or directory of observations for the base, repeatable",
+      collect,
+    )
     .addOption(
       new Option("--gate <mode>", "what blocks (default: new when comparing, else all)").choices([
         "new",
@@ -134,6 +146,8 @@ export async function main(argv: string[], unguarded: CliIO): Promise<number> {
           base: options.base,
           baseCommit: options.baseCommit,
           catalog: options.catalog ?? [],
+          observations: options.observations ?? [],
+          baseObservations: options.baseObservations ?? [],
           gate: options.gate,
           configFrom: options.configFrom,
           undetermined: options.undetermined,

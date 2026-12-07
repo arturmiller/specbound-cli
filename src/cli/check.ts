@@ -1,22 +1,15 @@
-import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
-import { isAbsolute, relative, resolve, sep } from "node:path";
 import {
   type Assessment,
   assess,
   buildReport,
-  type CatalogRevision,
-  type CatalogSource,
   CatalogStore,
   type Config,
   compare,
   decideGate,
   defaultCacheDir,
   type GateMode,
-  gitRoot,
-  loadCatalog,
   mergeBase,
-  parseCatalogSource,
   type RevisionSnapshot,
   readCommit,
   readConfig,
@@ -26,11 +19,18 @@ import {
   SpecboundError,
   type UndeterminedPolicy,
 } from "../core/index.js";
-import { CONFIG_FILE, TOOL_NAME } from "../names.js";
+import { CONFIG_FILE } from "../names.js";
 import { type ColorMode, colors, useColor } from "./color.js";
+import {
+  catalogSources,
+  configPath,
+  isCI,
+  loadCatalogs,
+  readImports,
+  repositoryRoot,
+} from "./context.js";
 import type { CliIO } from "./main.js";
 import { writeOutputs } from "./outputs.js";
-import { escapeControl } from "./render/escape.js";
 import { noticeLine, renderText } from "./render/text.js";
 import { packageVersion } from "./version.js";
 
@@ -43,6 +43,10 @@ export interface CheckOptions {
   /** Compare with exactly this commit. */
   baseCommit?: string;
   catalog: string[];
+  /** Import files or directories of the head, relative to the current directory. */
+  observations: string[];
+  /** Import files or directories of the base; needs a comparison. */
+  baseObservations: string[];
   /** Default: `new` when comparing, else `all`. */
   gate?: GateMode;
   /** Default: `base` when comparing, else `head`. */
@@ -58,49 +62,6 @@ export interface CheckOptions {
   json?: string;
   sarif?: string;
   markdown?: string;
-}
-
-async function repositoryRoot(cwd: string, repo: string | undefined): Promise<string> {
-  try {
-    return await gitRoot(resolve(cwd, repo ?? "."));
-  } catch (error) {
-    if (
-      error instanceof SpecboundError &&
-      /^(not a git repository|directory does not exist):/.test(error.message)
-    ) {
-      throw new SpecboundError(
-        "usage",
-        error.message,
-        `run ${TOOL_NAME} inside a Git repository, or pass -C <path>`,
-      );
-    }
-    throw error;
-  }
-}
-
-/** `path` relative to `dir` with `/` separators, or null if it lies outside `dir`. */
-function inside(dir: string, path: string): string | null {
-  const rel = relative(dir, path).split(sep).join("/");
-  if (rel === "" || rel === ".." || rel.startsWith("../") || isAbsolute(rel)) return null;
-  return rel;
-}
-
-/**
- * The repository-relative path of the configuration file. The option is resolved lexically, so
- * it names the same path in every revision: when comparing it is read from the base, and a link
- * in the working tree must not lead that lookup elsewhere. Only the repository root and the
- * current directory, which Git and the shell may spell differently, are resolved to real paths.
- */
-async function configPath(repoDir: string, cwd: string, option?: string): Promise<string> {
-  if (option === undefined) return CONFIG_FILE;
-  const [realRepo, realCwd] = await Promise.all([realpath(repoDir), realpath(cwd)]);
-  const path =
-    inside(realRepo, resolve(realCwd, option)) ??
-    (isAbsolute(option) ? inside(repoDir, resolve(option)) : null);
-  if (path === null) {
-    throw new SpecboundError("usage", `configuration file ${option} is outside the repository`);
-  }
-  return path;
 }
 
 interface Configuration {
@@ -142,58 +103,6 @@ async function readConfiguration(
     throw new SpecboundError("config", `configuration file ${options.config} does not exist`);
   }
   return configuration;
-}
-
-function catalogSources(
-  options: CheckOptions,
-  config: Config | null,
-  env: CliIO["env"],
-): CatalogSource[] {
-  if (options.catalog.length > 0) {
-    // SPECBOUND_ALLOW_FILE_URLS=1 is a test-only switch and unsupported: it lets tests use
-    // local git+file:// catalog repositories.
-    const allowFileUrls = env.SPECBOUND_ALLOW_FILE_URLS === "1";
-    return options.catalog.map((text) => parseCatalogSource(text, { allowFileUrls }));
-  }
-  if (config === null) {
-    throw new SpecboundError(
-      "config",
-      `no ${CONFIG_FILE} found`,
-      `try: ${TOOL_NAME} check --catalog <source>`,
-    );
-  }
-  return config.profile;
-}
-
-function isCI(env: CliIO["env"]): boolean {
-  const value = env.CI;
-  return value !== undefined && value !== "" && value !== "false" && value !== "0";
-}
-
-async function loadCatalogs(
-  sources: CatalogSource[],
-  store: CatalogStore,
-  io: CliIO,
-): Promise<CatalogRevision[]> {
-  const catalogs: CatalogRevision[] = [];
-  for (const source of sources) {
-    const fetched = await store.fetch(source);
-    const from = fetched.resolvedFrom;
-    if (from !== null && fetched.commit !== null) {
-      io.stderr(
-        `warning: ${escapeControl(from.ref)} is a ${from.kind}; resolved to ${fetched.commit.slice(0, 7)}. Pin the SHA for reproducible results.\n`,
-      );
-    }
-    const catalog = await loadCatalog(fetched.snapshot, {
-      source: source.display,
-      commit: fetched.commit,
-    });
-    if (catalogs.some((adopted) => adopted.id === catalog.id)) {
-      throw new SpecboundError("config", `catalog ${catalog.id} is adopted twice`);
-    }
-    catalogs.push(catalog);
-  }
-  return catalogs;
 }
 
 /** The base of a comparison, or null without one. */
@@ -251,6 +160,13 @@ export async function runCheck(options: CheckOptions, io: CliIO): Promise<number
   if (!comparing && options.configFrom === "base") {
     throw new SpecboundError("usage", "--config-from base needs --base or --base-commit");
   }
+  if (!comparing && options.baseObservations.length > 0) {
+    throw new SpecboundError("usage", "--base-observations needs --base or --base-commit");
+  }
+  const [headImports, baseImports] = await Promise.all([
+    readImports(options.observations, io.cwd),
+    readImports(options.baseObservations, io.cwd),
+  ]);
 
   const repoDir = await repositoryRoot(io.cwd, options.repo);
   const headSnapshot =
@@ -280,8 +196,10 @@ export async function runCheck(options: CheckOptions, io: CliIO): Promise<number
   const catalogs = await loadCatalogs(sources, store, io);
   const specs = config?.specs ?? null;
   const [headAssessment, baseAssessment] = await Promise.all([
-    assess({ snapshot: headSnapshot, catalogs, specs }),
-    baseSnapshot === null ? null : assess({ snapshot: baseSnapshot, catalogs, specs }),
+    assess({ snapshot: headSnapshot, catalogs, specs, imports: headImports }),
+    baseSnapshot === null
+      ? null
+      : assess({ snapshot: baseSnapshot, catalogs, specs, imports: baseImports }),
   ]);
   checkHeadSpecs(headAssessment, baseAssessment, io);
 

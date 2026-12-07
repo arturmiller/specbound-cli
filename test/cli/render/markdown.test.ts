@@ -247,6 +247,27 @@ describe("renderMarkdown", () => {
     expect(out.slice(notComparedAt)).toContain("**OP\\-001**");
   });
 
+  it("shows the origin of an imported finding", () => {
+    const head = assessment("working-tree", {
+      findings: [
+        finding("LINT-001", {
+          explanation: "clean is false",
+          remediation: "Fix the lint errors.",
+          capability: "acme.lint/v1",
+          origin: { kind: "import", name: "acme-lint", version: "1.0.0" },
+        }),
+        finding("LINT-002", {
+          capability: "acme.lint/v1",
+          origin: { kind: "import", name: "@acme_lint", version: null },
+        }),
+      ],
+    });
+    const out = renderMarkdown(buildReport(run(head, null)));
+    expect(out).toContain("clean is false · observation from acme\\-lint 1\\.0\\.0<br>\n  Fix: ");
+    expect(out).toContain("LINT\\-002 is violated · observation from @⁠acme\\_lint\n");
+    expect(renderMarkdown(buildReport(run(headA, baseA)))).not.toContain("observation from");
+  });
+
   it("has no notices section without notices", () => {
     const out = renderMarkdown(buildReport(run(headA, baseA)));
     expect(out).not.toContain("### Notices");

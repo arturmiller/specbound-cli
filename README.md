@@ -27,6 +27,24 @@ When comparing, the configuration and `path:` catalogs come from the base, so a 
 
 **Shallow clones:** `--base` needs the history back to the merge base. A CI checkout with `fetch-depth: 1` has none and exits `2` with a hint: fetch more history (`git fetch --unshallow`) or pass the base commit with `--base-commit`.
 
+### Observation import
+
+Controls can assess capabilities that Specbound does not compute itself, such as a linter's verdict on each operation. A workflow step produces an import file and passes it with `--observations <path>` (repeatable; a directory imports its `.json` files in name order). Import files are read from the current directory, never from a commit, and are not meant to be committed.
+
+```json
+{
+  "schemaVersion": 1,
+  "origin": { "name": "acme-lint", "version": "1.0.0" },
+  "observations": [
+    { "subject": "GET /users", "capability": "acme.lint/v1", "value": { "clean": false } }
+  ]
+}
+```
+
+`subject` is a selector (`GET /users`, `schema:User`, `doc:api/openapi.yaml` or a JSON pointer such as `api/openapi.yaml#/paths/~1users/get`); a selector that matches nothing is a warning. Capabilities whose id starts with `openapi.` are built in and cannot be imported: such a file is a configuration error (exit `2`). When an adopted catalog ships `capabilities/<capability-id>.schema.json`, each imported value is validated against it. Findings on imported observations name their origin (`observation from acme-lint 1.0.0`).
+
+When comparing, pass the base's observations with `--base-observations <path>`. A capability with observations at the head and none at the base cannot be compared: its findings are `not-compared` and block only with `--gate all`.
+
 ### Outputs
 
 The text report goes to stdout. Machine-readable outputs go to files:
