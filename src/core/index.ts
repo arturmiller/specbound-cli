@@ -30,12 +30,19 @@ export type { CatalogSource } from "./catalogs/source.js";
 export { isFullSha, parseCatalogSource, pinnedSource } from "./catalogs/source.js";
 export type { ResolvedRef } from "./catalogs/store.js";
 export { CatalogStore, defaultCacheDir } from "./catalogs/store.js";
+export type { CatalogProblem, CatalogValidation } from "./catalogs/validate.js";
+export { formatCatalogProblem, validateCatalog } from "./catalogs/validate.js";
 export type { Classification, ClassifiedFinding, Comparison } from "./comparison/compare.js";
 export { compare } from "./comparison/compare.js";
 export type { Config, UndeterminedPolicy } from "./config/config.js";
 export { readConfig } from "./config/config.js";
-export type { ContractName, SchemaName } from "./contracts/validate.js";
-export { contractText, SCHEMA_NAMES, validateContract } from "./contracts/validate.js";
+export type { ContractName, ContractProblem, SchemaName } from "./contracts/validate.js";
+export {
+  contractText,
+  SCHEMA_NAMES,
+  validateContract,
+  validateContractAt,
+} from "./contracts/validate.js";
 export { DocumentError } from "./documents/load.js";
 export { SpecboundError } from "./errors.js";
 export type { GateDecision, GateMode } from "./gate.js";
@@ -47,6 +54,7 @@ export type { ImportedObservation, ObservationImport } from "./observations/impo
 export { parseObservationImport } from "./observations/import.js";
 export type { Report, ReportFinding, ReportProblem, RunInput } from "./report/report.js";
 export { buildReport, REPORT_SCHEMA_VERSION } from "./report/report.js";
+export { DIRECTORY, readDirectory } from "./revision/directory.js";
 export {
   GitError,
   gitRoot,

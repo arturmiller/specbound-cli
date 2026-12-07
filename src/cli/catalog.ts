@@ -1,5 +1,14 @@
 import { homedir } from "node:os";
-import { CatalogStore, defaultCacheDir, pinnedSource, SpecboundError } from "../core/index.js";
+import { resolve } from "node:path";
+import {
+  CatalogStore,
+  defaultCacheDir,
+  formatCatalogProblem,
+  pinnedSource,
+  readDirectory,
+  SpecboundError,
+  validateCatalog,
+} from "../core/index.js";
 import { parseSource } from "./context.js";
 import { catalogLine } from "./init.js";
 import type { CliIO } from "./main.js";
@@ -32,5 +41,32 @@ export async function runCatalogResolve(
     comment: resolvedFrom === null ? null : resolvedFrom.ref,
   });
   io.stdout(`${escapeControl(line)}\n`);
+  return 0;
+}
+
+function count(n: number, noun: string): string {
+  return `${n} ${noun}${n === 1 ? "" : "s"}`;
+}
+
+/**
+ * `specbound catalog validate`: every problem of the catalog in `path` (default: the current
+ * directory), with file and line. Exits 1 when there are problems.
+ */
+export async function runCatalogValidate(path: string | undefined, io: CliIO): Promise<number> {
+  const dir = resolve(io.cwd, path ?? ".");
+  const snapshot = await readDirectory(dir);
+  const { catalog, problems, tests } = await validateCatalog(snapshot, {
+    source: `path:${dir}`,
+    commit: null,
+  });
+  if (problems.length > 0 || catalog === null) {
+    for (const problem of problems) {
+      io.stdout(`${escapeControl(formatCatalogProblem(problem))}\n`);
+    }
+    io.stdout(`${count(problems.length, "problem")}\n`);
+    return 1;
+  }
+  const summary = `${count(catalog.controls.length, "control")}, ${count(tests.length, "test file")}`;
+  io.stdout(`ok  ${escapeControl(`${catalog.id} ${catalog.version}`)}: ${summary}\n`);
   return 0;
 }

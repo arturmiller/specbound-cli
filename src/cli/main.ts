@@ -1,7 +1,7 @@
 import { Argument, Command, CommanderError, Option } from "commander";
 import { SCHEMA_NAMES, type SchemaName, SpecboundError, type SubjectKind } from "../core/index.js";
 import { CONFIG_FILE, ISSUES_URL, TOOL_NAME } from "../names.js";
-import { runCatalogResolve } from "./catalog.js";
+import { runCatalogResolve, runCatalogValidate } from "./catalog.js";
 import { type CheckOptions, runCheck } from "./check.js";
 import { runExplain } from "./explain.js";
 import { runInit } from "./init.js";
@@ -305,6 +305,14 @@ export async function main(argv: string[], unguarded: CliIO): Promise<number> {
     .action(async (source: string, _options: unknown, command: Command) => {
       const options = command.optsWithGlobals<GlobalOptions>();
       exitCode = await runCatalogResolve({ offline: options.offline === true }, source, io);
+    });
+
+  catalog
+    .command("validate")
+    .description("check a catalog directory and print every problem with file and line")
+    .argument("[path]", "the catalog directory (default: the current directory)")
+    .action(async (path: string | undefined) => {
+      exitCode = await runCatalogValidate(path, io);
     });
 
   program

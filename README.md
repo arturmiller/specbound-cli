@@ -36,6 +36,35 @@ specbound catalog resolve SOURCE
 
 `catalog resolve` prints the profile line that pins a git source to the commit its tag or branch names now, for example `- catalog: github:acme/api-catalog@3f9c…7c8b  # v1.0.0`; a full SHA is printed as it is, without the comment. It works outside a repository. A `path:` source is not pinned and exits `2`.
 
+### Writing a catalog
+
+```sh
+specbound catalog validate [PATH]
+```
+
+`catalog validate` checks the catalog in a local directory (default: the current directory) and prints every problem with its file and line, such as `controls/OP-001.yaml:8: operator nope is not supported`, then the number of problems, and exits `1`. A clean catalog prints `ok  <id> <version>: <n> controls, <m> test files` and exits `0`; a missing directory exits `2`. `.git`, `node_modules` and symbolic links are skipped. It checks:
+
+- `catalog.yaml` and every control against their schemas (`specbound schema catalog`, `specbound schema control`), that each control path is `controls/*.yaml` and exists, that control ids are unique and that each control's capability is declared in `requiresCapabilities`;
+- that each control's `appliesTo.kind` is a known subject kind (`api.operation`, `api.schema`, `api.document`) and that its assertions use supported operators with the arguments they need;
+- the capability schema files and the catalog tests described below.
+
+`check` rejects a catalog with any of these problems outside `tests/` (exit `2`) and names the first.
+
+**Capability schemas:** a catalog whose controls assess an imported capability can ship a JSON Schema (2020-12) for its observations at `capabilities/<capability-id>.schema.json`; for `acme.lint/v1` that is `capabilities/acme.lint/v1.schema.json`. Every file under `capabilities/` must be the schema of a capability that the catalog declares and that is not built in (`openapi.*`), and it must compile: `pattern` runs on RE2, and a `$ref` outside the schema is not loaded.
+
+**Catalog tests:** each `tests/*.yaml` or `tests/*.yml` file is a catalog test: an example spec, optional import files, and the expected determinations of the catalog's controls for its subjects:
+
+```yaml
+spec: tests/specs/basic.yaml # required, a path inside the catalog
+observations: [tests/observations/lint.json] # optional import files inside the catalog
+expect: # control id → selector → expected determination
+  SEC-001:
+    GET /users: satisfied
+    GET /health: fail
+```
+
+An expected determination is `satisfied`, `fail` (not satisfied, reason fail), `undetermined` (not satisfied, reason undetermined) or `not-applicable` (the control does not apply). `catalog validate` checks that each test file has this format, that its `spec` and `observations` files exist in the catalog and that every control in `expect` is a control of the catalog. Problems in test files do not stop `check` from using the catalog.
+
 ### Comparing with a base
 
 ```sh
