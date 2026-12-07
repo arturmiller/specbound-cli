@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { isFullSha, parseCatalogSource } from "../../../src/core/catalogs/source.js";
+import {
+  type CatalogSource,
+  isFullSha,
+  parseCatalogSource,
+  pinnedSource,
+} from "../../../src/core/catalogs/source.js";
 import { SpecboundError } from "../../../src/core/errors.js";
 
 describe("parseCatalogSource", () => {
@@ -80,5 +85,26 @@ describe("isFullSha", () => {
     expect(isFullSha("A".repeat(40))).toBe(false);
     expect(isFullSha("a".repeat(41))).toBe(false);
     expect(isFullSha("v1.2.0")).toBe(false);
+  });
+});
+
+function git(text: string): CatalogSource & { kind: "git" } {
+  const source = parseCatalogSource(text);
+  if (source.kind !== "git") throw new Error(`not a git source: ${text}`);
+  return source;
+}
+
+describe("pinnedSource", () => {
+  const sha = "a".repeat(40);
+
+  it("pinnedSource drops credentials", () => {
+    expect(pinnedSource(git("git+https://u:t@host/o/r.git@v1"), sha)).toBe(
+      `git+https://host/o/r.git@${sha}`,
+    );
+  });
+
+  it("replaces only the text after the last @", () => {
+    expect(pinnedSource(git("github:acme/catalog@main"), sha)).toBe(`github:acme/catalog@${sha}`);
+    expect(pinnedSource(git("git+https://h/a@b@v1"), sha)).toBe(`git+https://h/a@b@${sha}`);
   });
 });

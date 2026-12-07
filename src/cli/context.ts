@@ -69,6 +69,13 @@ export async function configPath(repoDir: string, cwd: string, option?: string):
   return path;
 }
 
+/** A catalog source given on the command line. */
+export function parseSource(text: string, env: CliIO["env"]): CatalogSource {
+  // SPECBOUND_ALLOW_FILE_URLS=1 is a test-only switch and unsupported: it lets tests use
+  // local git+file:// catalog repositories.
+  return parseCatalogSource(text, { allowFileUrls: env.SPECBOUND_ALLOW_FILE_URLS === "1" });
+}
+
 export function catalogSources(
   options: { catalog: string[] },
   config: Config | null,
@@ -76,10 +83,7 @@ export function catalogSources(
   command: string,
 ): CatalogSource[] {
   if (options.catalog.length > 0) {
-    // SPECBOUND_ALLOW_FILE_URLS=1 is a test-only switch and unsupported: it lets tests use
-    // local git+file:// catalog repositories.
-    const allowFileUrls = env.SPECBOUND_ALLOW_FILE_URLS === "1";
-    return options.catalog.map((text) => parseCatalogSource(text, { allowFileUrls }));
+    return options.catalog.map((text) => parseSource(text, env));
   }
   if (config === null) {
     throw new SpecboundError(
@@ -96,16 +100,21 @@ export function isCI(env: CliIO["env"]): boolean {
   return value !== undefined && value !== "" && value !== "false" && value !== "0";
 }
 
+/**
+ * The catalogs of `sources`, fetched and loaded in order. A tag or branch is warned about, unless
+ * the caller pins it itself (`warnUnpinned: false`).
+ */
 export async function loadCatalogs(
   sources: CatalogSource[],
   store: CatalogStore,
   io: CliIO,
+  options: { warnUnpinned: boolean } = { warnUnpinned: true },
 ): Promise<CatalogRevision[]> {
   const catalogs: CatalogRevision[] = [];
   for (const source of sources) {
     const fetched = await store.fetch(source);
     const from = fetched.resolvedFrom;
-    if (from !== null && fetched.commit !== null) {
+    if (options.warnUnpinned && from !== null && fetched.commit !== null) {
       io.stderr(
         `warning: ${escapeControl(from.ref)} is a ${from.kind}; resolved to ${fetched.commit.slice(0, 7)}. Pin the SHA for reproducible results.\n`,
       );

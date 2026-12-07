@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { parseCatalogSource } from "../../../src/core/catalogs/source.js";
+import { type CatalogSource, parseCatalogSource } from "../../../src/core/catalogs/source.js";
 import { CatalogStore, defaultCacheDir } from "../../../src/core/catalogs/store.js";
 import { readCommit } from "../../../src/core/revision/git.js";
 import { createRepo } from "../../helpers/git-repo.js";
@@ -50,8 +50,12 @@ async function tempDir(): Promise<string> {
   return dir;
 }
 
-function fileSource(dir: string, ref: string) {
-  return parseCatalogSource(`git+${pathToFileURL(dir).href}@${ref}`, { allowFileUrls: true });
+function fileSource(dir: string, ref: string): CatalogSource & { kind: "git" } {
+  const source = parseCatalogSource(`git+${pathToFileURL(dir).href}@${ref}`, {
+    allowFileUrls: true,
+  });
+  if (source.kind !== "git") throw new Error("not a git source");
+  return source;
 }
 
 async function setup(offline = false) {
@@ -204,6 +208,59 @@ describe("CatalogStore", () => {
     expect(await fetched.snapshot.read("catalog.yaml")).toBeDefined();
     expect(await fetched.snapshot.read("other.txt")).toBeUndefined();
     expect(await fetched.snapshot.read("../other.txt")).toBeUndefined();
+  });
+});
+
+describe("CatalogStore.resolve", () => {
+  it("returns a full SHA at once, without asking the remote", async () => {
+    const { make } = await setup();
+    const sha = "c".repeat(40);
+    const missing = join(await tempDir(), "missing");
+    gitCalls.length = 0;
+    expect(await make().resolve(fileSource(missing, sha))).toEqual({
+      commit: sha,
+      resolvedFrom: null,
+    });
+    expect(gitCalls).toEqual([]);
+  });
+
+  it("resolves a tag and a branch without fetching", async () => {
+    const { catalog, commit, cacheDir, make } = await setup();
+    await run("git", ["tag", "-a", "v1.0.0", "-m", "release"], { cwd: catalog.dir });
+    const head = await catalog.commit({ "later.txt": "later" }, "later");
+    await run("git", ["branch", "stable"], { cwd: catalog.dir });
+    expect(await make().resolve(fileSource(catalog.dir, "v1.0.0"))).toEqual({
+      commit,
+      resolvedFrom: { ref: "v1.0.0", kind: "tag" },
+    });
+    expect(await make().resolve(fileSource(catalog.dir, "stable"))).toEqual({
+      commit: head,
+      resolvedFrom: { ref: "stable", kind: "branch" },
+    });
+    expect(await readdir(join(cacheDir, "catalogs")).catch(() => [])).toEqual([]);
+  });
+
+  it("refuses a tag offline", async () => {
+    const { catalog, make } = await setup();
+    await expect(make(true).resolve(fileSource(catalog.dir, "v1"))).rejects.toMatchObject({
+      kind: "config",
+      message: "cannot resolve v1 offline",
+    });
+  });
+});
+
+describe("CatalogStore without a repository", () => {
+  it("cannot fetch a path source", async () => {
+    const store = new CatalogStore({
+      cacheDir: await tempDir(),
+      offline: true,
+      repoDir: process.cwd(),
+      repoSnapshot: null,
+    });
+    await expect(store.fetch(parseCatalogSource("path:./catalogs/local"))).rejects.toMatchObject({
+      kind: "usage",
+      message: "path: catalogs need a repository",
+    });
   });
 });
 

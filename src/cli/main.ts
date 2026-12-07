@@ -1,8 +1,10 @@
 import { Argument, Command, CommanderError, Option } from "commander";
 import { SCHEMA_NAMES, type SchemaName, SpecboundError, type SubjectKind } from "../core/index.js";
 import { CONFIG_FILE, ISSUES_URL, TOOL_NAME } from "../names.js";
+import { runCatalogResolve } from "./catalog.js";
 import { type CheckOptions, runCheck } from "./check.js";
 import { runExplain } from "./explain.js";
+import { runInit } from "./init.js";
 import { runInspectEval, runInspectObservations, runInspectSubjects } from "./inspect.js";
 import { escapeControl, neutraliseWorkflowCommands } from "./render/escape.js";
 import { runSchema } from "./schema.js";
@@ -47,6 +49,12 @@ interface InspectCommandOptions extends GlobalOptions {
   kind?: SubjectKind;
   catalog?: string[];
   observations?: string[];
+}
+
+interface InitCommandOptions extends GlobalOptions {
+  catalog?: string[];
+  spec?: string[];
+  force?: boolean;
 }
 
 function collect(value: string, previous: string[] = []): string[] {
@@ -175,6 +183,31 @@ export async function main(argv: string[], unguarded: CliIO): Promise<number> {
     });
 
   program
+    .command("init")
+    .description(`write ${CONFIG_FILE}, with each catalog pinned to a commit`)
+    .option("--catalog <source>", "catalog source, repeatable; a tag or branch is pinned", collect)
+    .option(
+      "--spec <path>",
+      "spec to assess, repeatable (repository-relative path; default: discover)",
+      collect,
+    )
+    .option("--force", "overwrite an existing configuration file")
+    .action(async (_options: unknown, command: Command) => {
+      const options = command.optsWithGlobals<InitCommandOptions>();
+      exitCode = await runInit(
+        {
+          repo: options.repo,
+          config: options.config,
+          catalog: options.catalog ?? [],
+          spec: options.spec ?? [],
+          force: options.force === true,
+          offline: options.offline === true,
+        },
+        io,
+      );
+    });
+
+  program
     .command("explain")
     .description("show a control: severity, rationale, remediation, applicability and assertions")
     .argument("<control>", "the control: ID or catalog-id:ID")
@@ -261,6 +294,17 @@ export async function main(argv: string[], unguarded: CliIO): Promise<number> {
         selector,
         io,
       );
+    });
+
+  const catalog = program.command("catalog").description("work with catalogs");
+
+  catalog
+    .command("resolve")
+    .description("print the profile line that pins a catalog source to a commit")
+    .argument("<source>", "the catalog source, such as github:acme/catalog@v1.0.0")
+    .action(async (source: string, _options: unknown, command: Command) => {
+      const options = command.optsWithGlobals<GlobalOptions>();
+      exitCode = await runCatalogResolve({ offline: options.offline === true }, source, io);
     });
 
   program

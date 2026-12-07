@@ -12,6 +12,30 @@ Specbound should be usable by open-source projects with no deployment, no accoun
 
 `specbound check` assesses the working tree (or a commit, with `--head <ref>`) against the catalogs of the profile in `.specbound.yaml`. To try it without a configuration, name catalogs with `--catalog path:./dir` or `--catalog github:owner/repo@<sha>`.
 
+### Init
+
+```sh
+specbound init --catalog SOURCE... [--spec PATH]... [--force]
+```
+
+`init` writes `.specbound.yaml` (or the `-c` path) for the working tree, without asking questions. Each `--catalog` is fetched and loaded first, so a broken catalog is never pinned; a tag or branch is written as the full commit SHA it resolves to, with the tag or branch as a comment, and credentials in a URL are left out. With `--spec` the named specs are written as `specs:`; without it, discovery finds them at every run. An existing file is overwritten only with `--force`. `init` needs `--catalog` for now: a starter catalog follows in a later release, and `init --github`, which also writes the workflow, follows with the GitHub Action.
+
+```
+$ specbound init --catalog github:acme/api-catalog@v1.0.0
+found   api/openapi.yaml (OpenAPI 3.1.0)
+pinned  github:acme/api-catalog@3f9c2b1e0d4a5c6b7a8f9e0d1c2b3a4f5e6d7c8b (v1.0.0)
+wrote   .specbound.yaml
+next    specbound check
+```
+
+### Pinning a catalog
+
+```sh
+specbound catalog resolve SOURCE
+```
+
+`catalog resolve` prints the profile line that pins a git source to the commit its tag or branch names now, for example `- catalog: github:acme/api-catalog@3f9c…7c8b  # v1.0.0`; a full SHA is printed as it is, without the comment. It works outside a repository. A `path:` source is not pinned and exits `2`.
+
 ### Comparing with a base
 
 ```sh
