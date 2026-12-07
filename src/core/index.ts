@@ -33,8 +33,8 @@ export type { Classification, ClassifiedFinding, Comparison } from "./comparison
 export { compare } from "./comparison/compare.js";
 export type { Config, UndeterminedPolicy } from "./config/config.js";
 export { readConfig } from "./config/config.js";
-export type { ContractName } from "./contracts/validate.js";
-export { validateContract } from "./contracts/validate.js";
+export type { ContractName, SchemaName } from "./contracts/validate.js";
+export { contractText, SCHEMA_NAMES, validateContract } from "./contracts/validate.js";
 export { DocumentError } from "./documents/load.js";
 export { SpecboundError } from "./errors.js";
 export type { GateDecision, GateMode } from "./gate.js";

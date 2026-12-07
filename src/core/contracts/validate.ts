@@ -4,7 +4,22 @@ import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020.js";
 import { CATALOG_API_VERSION } from "../../names.js";
 
-export type ContractName = "catalog" | "control" | "config" | "report" | "observation-import";
+/** The JSON Schemas shipped in `contracts/`, in the order `specbound schema` lists them. */
+export const SCHEMA_NAMES = [
+  "config",
+  "catalog",
+  "control",
+  "report",
+  "observation-import",
+  "openapi.operation",
+  "openapi.schema",
+  "openapi.document",
+] as const;
+
+export type SchemaName = (typeof SCHEMA_NAMES)[number];
+
+/** Every shipped schema is also a contract that values can be validated against. */
+export type ContractName = SchemaName;
 
 // Both src/core/contracts (tests) and dist/core/contracts (built CLI) sit three
 // levels below the package root, which ships the `contracts` directory.
@@ -16,6 +31,11 @@ export const CONTRACTS_DIR = join(
   "contracts",
 );
 
+/** The text of a shipped schema file, as `specbound schema` prints it. */
+export function contractText(name: SchemaName): string {
+  return readFileSync(join(CONTRACTS_DIR, `${name}.schema.json`), "utf8");
+}
+
 type Validator = ReturnType<InstanceType<typeof Ajv2020.default>["compile"]>;
 
 const validators = new Map<ContractName, Validator>();
@@ -25,7 +45,7 @@ function validatorFor(name: ContractName): Validator {
   let validator = validators.get(name);
   if (!validator) {
     ajv ??= new Ajv2020.default({ allErrors: true, strict: true });
-    const schema = JSON.parse(readFileSync(join(CONTRACTS_DIR, `${name}.schema.json`), "utf8"));
+    const schema = JSON.parse(contractText(name));
     if (name === "catalog") {
       // The shipped schema names the same apiVersion for editors; validation takes it from names.ts.
       schema.properties.apiVersion = { const: CATALOG_API_VERSION };

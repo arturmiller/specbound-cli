@@ -90,3 +90,21 @@ SEC-001 on GET /health → not satisfied (fail), accepted
 ```
 
 A selector that matches several subjects, such as `GET /health` in two specs, exits `2` and lists the pointer forms; `--spec` or a pointer form makes it unambiguous. An unknown or ambiguous control also exits `2`.
+
+### Schemas
+
+```sh
+specbound schema NAME
+```
+
+`schema` prints one of the JSON Schemas (2020-12) that ship with Specbound: `config`, `catalog`, `control`, `report`, `observation-import`, and the built-in observations `openapi.operation`, `openapi.schema` and `openapi.document`, which describe the fields that assertions are written against. An unknown name exits `2`.
+
+For autocompletion and validation of `.specbound.yaml` in an editor, save the configuration schema and point the YAML language server at it:
+
+```sh
+specbound schema config > .specbound.schema.json
+```
+
+```yaml
+# yaml-language-server: $schema=./.specbound.schema.json
+```

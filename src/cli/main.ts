@@ -1,10 +1,11 @@
-import { Command, CommanderError, Option } from "commander";
-import { SpecboundError, type SubjectKind } from "../core/index.js";
+import { Argument, Command, CommanderError, Option } from "commander";
+import { SCHEMA_NAMES, type SchemaName, SpecboundError, type SubjectKind } from "../core/index.js";
 import { CONFIG_FILE, ISSUES_URL, TOOL_NAME } from "../names.js";
 import { type CheckOptions, runCheck } from "./check.js";
 import { runExplain } from "./explain.js";
 import { runInspectEval, runInspectObservations, runInspectSubjects } from "./inspect.js";
 import { escapeControl, neutraliseWorkflowCommands } from "./render/escape.js";
+import { runSchema } from "./schema.js";
 import { packageVersion } from "./version.js";
 
 export interface CliIO {
@@ -260,6 +261,14 @@ export async function main(argv: string[], unguarded: CliIO): Promise<number> {
         selector,
         io,
       );
+    });
+
+  program
+    .command("schema")
+    .description("print a JSON Schema: configuration, catalog, report, import file or observation")
+    .addArgument(new Argument("<name>", "the schema").choices(SCHEMA_NAMES))
+    .action((name: SchemaName) => {
+      exitCode = runSchema(name, io);
     });
 
   try {
