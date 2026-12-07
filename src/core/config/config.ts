@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { type CatalogSource, isFullSha, parseCatalogSource } from "../catalogs/source.js";
 import { validateContract } from "../contracts/validate.js";
 import { DocumentError, loadDocument } from "../documents/load.js";
@@ -8,6 +9,8 @@ export type UndeterminedPolicy = "warn" | "fail";
 
 export interface Config {
   path: string;
+  /** Hex SHA-256 of the configuration file's bytes as read. */
+  sha256: string;
   profile: CatalogSource[];
   /** `null` means discover specs. */
   specs: string[] | null;
@@ -73,6 +76,7 @@ export async function readConfig(snapshot: RevisionSnapshot, path: string): Prom
   }
   return {
     path,
+    sha256: createHash("sha256").update(bytes).digest("hex"),
     profile,
     specs: raw.specs ?? null,
     undetermined: raw.undetermined ?? "warn",

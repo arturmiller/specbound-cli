@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   gitRoot,
+  mergeBase,
   readCommit,
   readWorkingTree,
   resolveCommit,
@@ -143,5 +144,41 @@ describe("git revisions", () => {
 
   it("accepts ordinary paths", () => {
     expect(isSafeRepoPath("api/openapi.yaml")).toBe(true);
+  });
+});
+
+describe("mergeBase", () => {
+  it("finds the fork point of a branch", async () => {
+    const repo = await createRepo({ "a.txt": "a" });
+    const a = await repo.commit({ "a.txt": "a" }, "A");
+    await runGit(["branch", "-M", "main"], repo.dir);
+    await runGit(["checkout", "-q", "-b", "feature"], repo.dir);
+    await repo.commit({ "b.txt": "b" }, "B");
+    await runGit(["checkout", "-q", "main"], repo.dir);
+    await repo.commit({ "c.txt": "c" }, "C");
+    expect(await mergeBase(repo.dir, "feature", "main")).toBe(a);
+  });
+
+  it("no merge base is a usage error with a hint", async () => {
+    const repo = await createRepo({ "a.txt": "a" });
+    await repo.commit({ "a.txt": "a" }, "A");
+    await runGit(["branch", "-M", "main"], repo.dir);
+    await runGit(["checkout", "-q", "--orphan", "other"], repo.dir);
+    await repo.commit({ "o.txt": "o" }, "O");
+    await runGit(["checkout", "-q", "main"], repo.dir);
+    await expect(mergeBase(repo.dir, "HEAD", "other")).rejects.toMatchObject({
+      kind: "usage",
+      message: "no merge base between HEAD and other",
+      hint: expect.stringContaining("--base-commit"),
+    });
+  });
+
+  it("keeps unknown revision for an unknown ref", async () => {
+    const repo = await createRepo({ "a.txt": "a" });
+    await repo.commit({ "a.txt": "a" }, "A");
+    await expect(mergeBase(repo.dir, "HEAD", "nope")).rejects.toMatchObject({
+      kind: "usage",
+      message: "unknown revision: nope",
+    });
   });
 });

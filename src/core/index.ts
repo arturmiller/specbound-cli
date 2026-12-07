@@ -1,5 +1,5 @@
 export type { Failure, Reason } from "./assertions/engine.js";
-export type { Assessment, SpecSummary } from "./assessment/assess.js";
+export type { Assessment, SpecSummary, SubjectRef } from "./assessment/assess.js";
 export { assess } from "./assessment/assess.js";
 export type { Deviation } from "./assessment/deviations.js";
 export type { Determination, Evaluation } from "./assessment/evaluate.js";
@@ -10,14 +10,29 @@ export type { CatalogRevision, Control, Severity } from "./catalogs/model.js";
 export type { CatalogSource } from "./catalogs/source.js";
 export { parseCatalogSource } from "./catalogs/source.js";
 export { CatalogStore, defaultCacheDir } from "./catalogs/store.js";
+export type { Classification, ClassifiedFinding, Comparison } from "./comparison/compare.js";
+export { compare } from "./comparison/compare.js";
 export type { Config, UndeterminedPolicy } from "./config/config.js";
 export { readConfig } from "./config/config.js";
+export type { ContractName } from "./contracts/validate.js";
+export { validateContract } from "./contracts/validate.js";
 export { DocumentError } from "./documents/load.js";
 export { SpecboundError } from "./errors.js";
 export type { GateDecision, GateMode } from "./gate.js";
 export { decideGate } from "./gate.js";
 export type { Notice } from "./notices.js";
-export { GitError, gitRoot, readCommit, readWorkingTree, resolveCommit } from "./revision/git.js";
+export type { Report, ReportFinding, ReportProblem, RunInput } from "./report/report.js";
+export { buildReport, REPORT_SCHEMA_VERSION } from "./report/report.js";
+export {
+  GitError,
+  gitRoot,
+  mergeBase,
+  readCommit,
+  readWorkingTree,
+  remoteUrl,
+  resolveCommit,
+} from "./revision/git.js";
+export { normalizeRemoteUrl } from "./revision/remote.js";
 export type { RevisionSnapshot } from "./revision/snapshot.js";
 export { WORKING_TREE } from "./revision/snapshot.js";
 export type { SpecProblem } from "./specs/discover.js";

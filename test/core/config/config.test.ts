@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { readConfig } from "../../../src/core/config/config.js";
 import { snap } from "../../helpers/snapshot.js";
@@ -21,6 +22,12 @@ describe("readConfig", () => {
     const text = `${head}specs: [api/a.yaml]\nundetermined: fail\ncomment: false\n`;
     const cfg = await readConfig(snap({ ".specbound.yaml": text }), ".specbound.yaml");
     expect(cfg).toMatchObject({ specs: ["api/a.yaml"], undetermined: "fail", comment: false });
+  });
+
+  it("records the sha256 of the configuration bytes", async () => {
+    const cfg = await readConfig(snap({ ".specbound.yaml": head }), ".specbound.yaml");
+    expect(cfg?.sha256).toBe(createHash("sha256").update(head, "utf8").digest("hex"));
+    expect(cfg?.sha256).toMatch(/^[0-9a-f]{64}$/);
   });
 
   it("returns null when the file is absent", async () => {

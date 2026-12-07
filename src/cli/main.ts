@@ -25,10 +25,16 @@ interface GlobalOptions {
 
 interface CheckCommandOptions extends GlobalOptions {
   head?: string;
+  base?: string;
+  baseCommit?: string;
   catalog?: string[];
-  gate: CheckOptions["gate"];
+  gate?: CheckOptions["gate"];
+  configFrom?: CheckOptions["configFrom"];
   undetermined?: CheckOptions["undetermined"];
   show: CheckOptions["show"];
+  json?: string;
+  sarif?: string;
+  markdown?: string;
 }
 
 function collect(value: string, previous: string[] = []): string[] {
@@ -84,8 +90,26 @@ export async function main(argv: string[], unguarded: CliIO): Promise<number> {
     .command("check")
     .description("assess the specs of a revision against the catalogs of the profile")
     .option("--head <ref>", "assess this commit instead of the working tree")
+    .addOption(
+      new Option("--base <ref>", "compare with the merge base of the head and <ref>").conflicts(
+        "baseCommit",
+      ),
+    )
+    .option("--base-commit <sha>", "compare with exactly this commit")
     .option("--catalog <source>", "catalog source, repeatable; replaces the profile", collect)
-    .addOption(new Option("--gate <mode>", "what blocks").choices(["all", "none"]).default("all"))
+    .addOption(
+      new Option("--gate <mode>", "what blocks (default: new when comparing, else all)").choices([
+        "new",
+        "all",
+        "none",
+      ]),
+    )
+    .addOption(
+      new Option(
+        "--config-from <revision>",
+        "where the configuration comes from (default: base when comparing, else head)",
+      ).choices(["base", "head"]),
+    )
     .addOption(
       new Option(
         "--undetermined <policy>",
@@ -97,6 +121,9 @@ export async function main(argv: string[], unguarded: CliIO): Promise<number> {
         .choices(["new", "all"])
         .default("new"),
     )
+    .option("--json <path>", "write report.json to <path> (- for stdout)")
+    .option("--sarif <path>", "write SARIF 2.1.0 to <path> (- for stdout)")
+    .option("--markdown <path>", "append the Markdown summary to <path> (- for stdout)")
     .action(async (_options: unknown, command: Command) => {
       const options = command.optsWithGlobals<CheckCommandOptions>();
       exitCode = await runCheck(
@@ -104,14 +131,20 @@ export async function main(argv: string[], unguarded: CliIO): Promise<number> {
           repo: options.repo,
           config: options.config,
           head: options.head,
+          base: options.base,
+          baseCommit: options.baseCommit,
           catalog: options.catalog ?? [],
           gate: options.gate,
+          configFrom: options.configFrom,
           undetermined: options.undetermined,
           show: options.show,
           offline: options.offline === true,
           color: options.color,
           quiet: options.quiet === true,
           verbose: options.verbose === true,
+          json: options.json,
+          sarif: options.sarif,
+          markdown: options.markdown,
         },
         io,
       );

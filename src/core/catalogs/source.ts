@@ -11,8 +11,16 @@ export function isFullSha(ref: string): boolean {
   return /^[0-9a-f]{40}$/.test(ref) || /^[0-9a-f]{64}$/.test(ref);
 }
 
+/**
+ * `url` without the user info (`user[:password]@`) of its authority, so that a credential never
+ * reaches a report, an output or a message.
+ */
+function withoutUserInfo(url: string): string {
+  return url.replace(/^([A-Za-z][A-Za-z0-9+.-]*:\/\/)[^/]*@/, "$1");
+}
+
 function invalid(text: string): SpecboundError {
-  return new SpecboundError("config", `invalid catalog source: ${text}`);
+  return new SpecboundError("config", `invalid catalog source: ${withoutUserInfo(text)}`);
 }
 
 function splitRef(rest: string, text: string): { head: string; ref: string } {
@@ -43,7 +51,7 @@ export function parseCatalogSource(
     const allowed =
       head.startsWith("https://") || (options.allowFileUrls === true && head.startsWith("file://"));
     if (!allowed || /\s/.test(head)) throw invalid(text);
-    return { kind: "git", url: head, ref, display: text };
+    return { kind: "git", url: head, ref, display: `git+${withoutUserInfo(head)}@${ref}` };
   }
   throw invalid(text);
 }
