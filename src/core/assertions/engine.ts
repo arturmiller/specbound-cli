@@ -28,9 +28,19 @@ const MAX_IN_VALUES = 256;
 
 type Assertion = Record<string, unknown>;
 
+/** One evaluated assertion; `every` and `some` have no children because elements are not traced. */
+export interface TraceNode {
+  label: string;
+  reason: Reason;
+  explanation: string;
+  children: TraceNode[];
+}
+
 interface Context {
   value: JsonValue;
   budget: { steps: number };
+  /** Where evaluated assertions are recorded: null when untraced and inside list elements. */
+  trace: TraceNode[] | null;
 }
 
 class BudgetExceeded extends Error {}
@@ -197,7 +207,7 @@ function evaluateElement(children: unknown[], element: JsonValue, ctx: Context, 
   if (isMarker(element)) {
     return unreadable(element);
   }
-  const elementCtx: Context = { value: element, budget: ctx.budget };
+  const elementCtx: Context = { value: element, budget: ctx.budget, trace: null };
   return combineAll(children.map((child) => evaluate(child, elementCtx, depth + 1)));
 }
 
@@ -417,7 +427,7 @@ const OPERATORS: Record<string, Evaluator> = {
   some,
 };
 
-function evaluate(assertion: unknown, ctx: Context, depth: number): AssertionOutcome {
+function evaluateUntraced(assertion: unknown, ctx: Context, depth: number): AssertionOutcome {
   step(ctx);
   if (depth > MAX_DEPTH || !isRecord(assertion)) {
     return undetermined("assertion is invalid or too complex");
@@ -429,18 +439,216 @@ function evaluate(assertion: unknown, ctx: Context, depth: number): AssertionOut
   return (OPERATORS[operator] as Evaluator)(assertion, ctx, depth);
 }
 
-/** Root assertions are combined with `all`; anything unrecognised is undetermined, never a pass. */
-export function evaluateAssertions(assertions: unknown, value: JsonValue): AssertionOutcome {
+function evaluate(assertion: unknown, ctx: Context, depth: number): AssertionOutcome {
+  if (ctx.trace === null) {
+    return evaluateUntraced(assertion, ctx, depth);
+  }
+  const node: TraceNode = {
+    label: assertionLabel(assertion),
+    reason: "undetermined",
+    explanation: "",
+    children: [],
+  };
+  ctx.trace.push(node);
+  const outcome = evaluateUntraced(
+    assertion,
+    { value: ctx.value, budget: ctx.budget, trace: node.children },
+    depth,
+  );
+  node.reason = outcome.reason;
+  node.explanation = outcome.explanation;
+  return outcome;
+}
+
+function evaluateRoot(
+  assertions: unknown,
+  value: JsonValue,
+  trace: TraceNode[] | null,
+): AssertionOutcome {
   if (!validGroup(assertions)) {
     return undetermined("assertions are missing or invalid");
   }
-  const ctx: Context = { value, budget: { steps: 0 } };
+  const ctx: Context = { value, budget: { steps: 0 }, trace };
   try {
     return combineAll(assertions.map((assertion) => evaluate(assertion, ctx, 0)));
   } catch (error) {
     if (error instanceof BudgetExceeded) {
+      trace?.splice(0);
       return undetermined("assertion is too complex");
     }
     throw error;
+  }
+}
+
+/** Root assertions are combined with `all`; anything unrecognised is undetermined, never a pass. */
+export function evaluateAssertions(assertions: unknown, value: JsonValue): AssertionOutcome {
+  return evaluateRoot(assertions, value, null);
+}
+
+/**
+ * Evaluates like `evaluateAssertions` and records every assertion evaluated outside a list
+ * element under a root `all` node.
+ */
+export function evaluateAssertionsTraced(
+  assertions: unknown,
+  value: JsonValue,
+): { outcome: AssertionOutcome; trace: TraceNode } {
+  const children: TraceNode[] = [];
+  const outcome = evaluateRoot(assertions, value, children);
+  return {
+    outcome,
+    trace: { label: "all", reason: outcome.reason, explanation: outcome.explanation, children },
+  };
+}
+
+const MAX_LABEL_JSON = 60;
+
+/** Cuts text to `max` characters, the last being `…` when anything is cut. */
+function cut(text: string, max: number): string {
+  if (text.length <= max) {
+    return text;
+  }
+  const chars = Array.from(text);
+  return chars.length <= max ? text : `${chars.slice(0, max - 1).join("")}…`;
+}
+
+/** Compact JSON for a label or message, or undefined when the value has no JSON form. */
+function shortJson(value: unknown): string | undefined {
+  try {
+    const json = JSON.stringify(value) as string | undefined;
+    return json === undefined ? undefined : cut(json, MAX_LABEL_JSON);
+  } catch {
+    return undefined;
+  }
+}
+
+const LABEL_FIELD: Record<string, string | null> = {
+  every: null,
+  some: null,
+  exists: null,
+  notEmpty: null,
+  equals: "expected",
+  matches: "pattern",
+  in: "values",
+};
+
+/** A readable one-line label: `any`, `parameters every`, `value matches "^a$"`. */
+export function assertionLabel(assertion: unknown): string {
+  const invalid = "invalid assertion";
+  if (!isRecord(assertion) || typeof assertion.operator !== "string") {
+    return invalid;
+  }
+  const operator = assertion.operator;
+  if (operator === "all" || operator === "any") {
+    return operator;
+  }
+  if (!Object.hasOwn(LABEL_FIELD, operator)) {
+    return invalid;
+  }
+  const path = assertion.path;
+  if (path !== undefined && typeof path !== "string") {
+    return invalid;
+  }
+  const subject = `${path ?? "value"} ${operator}`;
+  const field = LABEL_FIELD[operator];
+  if (field === null || field === undefined) {
+    return subject;
+  }
+  const json = Object.hasOwn(assertion, field) ? shortJson(assertion[field]) : undefined;
+  return json === undefined ? invalid : `${subject} ${json}`;
+}
+
+/** A problem `checkAssertions` finds; `pointer` is relative to the assertions list. */
+export interface AssertionProblem {
+  pointer: string;
+  message: string;
+}
+
+const GROUP_PROBLEM = `assertions must be a non-empty list of at most ${MAX_GROUP_SIZE}`;
+
+function shown(value: unknown): string {
+  return typeof value === "string" ? cut(value, MAX_LABEL_JSON) : (shortJson(value) ?? "undefined");
+}
+
+/** Finds statically what the engine would evaluate as undetermined for any observed value. */
+export function checkAssertions(assertions: unknown): AssertionProblem[] {
+  const problems: AssertionProblem[] = [];
+  checkGroup(assertions, "", 0, problems);
+  return problems;
+}
+
+function checkGroup(
+  assertions: unknown,
+  pointer: string,
+  depth: number,
+  problems: AssertionProblem[],
+): void {
+  if (!validGroup(assertions)) {
+    problems.push({ pointer, message: GROUP_PROBLEM });
+    return;
+  }
+  assertions.forEach((assertion, i) => {
+    checkAssertion(assertion, `${pointer}/${i}`, depth, problems);
+  });
+}
+
+function checkAssertion(
+  assertion: unknown,
+  pointer: string,
+  depth: number,
+  problems: AssertionProblem[],
+): void {
+  const problem = (at: string, message: string) => problems.push({ pointer: at, message });
+  if (depth > MAX_DEPTH) {
+    problem(pointer, "assertions are nested too deeply");
+    return;
+  }
+  if (!isRecord(assertion)) {
+    problem(pointer, "assertion must be an object");
+    return;
+  }
+  const operator = assertion.operator;
+  if (typeof operator !== "string" || !Object.hasOwn(OPERATORS, operator)) {
+    problem(pointer, `operator ${shown(operator)} is not supported`);
+    return;
+  }
+  if (operator === "all" || operator === "any") {
+    checkGroup(assertion.assertions, `${pointer}/assertions`, depth + 1, problems);
+    return;
+  }
+  if (operator === "equals" && !Object.hasOwn(assertion, "expected")) {
+    problem(pointer, "equals needs expected");
+  }
+  if (operator === "matches") {
+    const pattern = assertion.pattern;
+    if (
+      typeof pattern !== "string" ||
+      pattern.length === 0 ||
+      pattern.length > MAX_PATTERN_LENGTH
+    ) {
+      problem(`${pointer}/pattern`, "pattern is missing or too long");
+    } else {
+      try {
+        RE2JS.compile(pattern);
+      } catch {
+        problem(`${pointer}/pattern`, "pattern is not valid RE2 syntax");
+      }
+    }
+  }
+  if (operator === "in") {
+    const values = assertion.values;
+    if (!Array.isArray(values) || values.length === 0 || values.length > MAX_IN_VALUES) {
+      problem(`${pointer}/values`, `values must be a non-empty list of at most ${MAX_IN_VALUES}`);
+    }
+  }
+  const path = assertion.path;
+  if (
+    path !== undefined &&
+    (typeof path !== "string" || path.length > MAX_PATH_LENGTH || !PATH.test(path))
+  ) {
+    problem(`${pointer}/path`, `path ${shown(path)} is invalid`);
+  }
+  if (operator === "every" || operator === "some") {
+    checkGroup(assertion.assertions, `${pointer}/assertions`, depth + 1, problems);
   }
 }

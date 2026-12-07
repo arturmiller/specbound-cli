@@ -1,4 +1,15 @@
-export type { Failure, Reason } from "./assertions/engine.js";
+export type {
+  AssertionOutcome,
+  AssertionProblem,
+  Failure,
+  Reason,
+  TraceNode,
+} from "./assertions/engine.js";
+export {
+  assertionLabel,
+  checkAssertions,
+  evaluateAssertionsTraced,
+} from "./assertions/engine.js";
 export type {
   Assessment,
   CollectedSubjects,
