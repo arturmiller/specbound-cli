@@ -19,8 +19,11 @@ export type {
 export { assess, collectSubjects } from "./assessment/assess.js";
 export type { Deviation } from "./assessment/deviations.js";
 export type { Determination, Evaluation } from "./assessment/evaluate.js";
+export type { EvaluationExplanation } from "./assessment/explain.js";
+export { explainEvaluation } from "./assessment/explain.js";
 export type { AppliedDeviation, Finding } from "./assessment/findings.js";
 export { FINGERPRINT_VERSION } from "./assessment/findings.js";
+export { findControl } from "./catalogs/find.js";
 export { loadCatalog } from "./catalogs/load.js";
 export type { CatalogRevision, Control, Severity } from "./catalogs/model.js";
 export type { CatalogSource } from "./catalogs/source.js";

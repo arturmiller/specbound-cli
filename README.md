@@ -58,3 +58,27 @@ The text report goes to stdout. Machine-readable outputs go to files:
 `-` writes one of them to stdout instead of the text report. Outputs are written whether or not the check blocks. Every output path is checked before anything is written (its directory must exist, it must not be a directory, and no two options may name the same file), so a usage or configuration error leaves no output behind. Only a failure while writing, such as a full disk, can leave the outputs written before it.
 
 Exit codes: `0` nothing blocks, `1` something blocks, `2` usage or configuration error, `3` internal error.
+
+### Inspect
+
+`specbound inspect` shows catalog authors what assertions are written against. It always reads the working tree.
+
+```sh
+specbound inspect subjects [--spec PATH] [--kind api.operation|api.schema|api.document]
+specbound inspect observations SELECTOR [--spec PATH] [--observations PATH]...
+specbound inspect eval CONTROL SELECTOR [--spec PATH] [--catalog SOURCE]... [--observations PATH]...
+```
+
+- `subjects` lists every subject with its selector, kind, file and line. Parts of a spec that cannot be assessed are listed as warnings on stderr.
+- `observations` prints a subject's observations as JSON, each with its capability and origin: the built-in observation first, then imported ones in capability order. No catalogs are loaded, so imported values are not validated against catalog schemas.
+- `eval` evaluates one control on one subject and shows how the determination came about: which assertion passed (`✓`), failed (`✗`) or was undetermined (`?`), and why. `every` and `some` are shown as `…` because the assertions on each list element are not traced. Catalogs come from `--catalog` or the profile; `CONTROL` is an id or `catalog-id:ID`. It exits `0` whatever the determination.
+
+```
+$ specbound inspect eval SEC-001 "GET /health"
+SEC-001 on GET /health → not satisfied (fail), accepted
+  all
+  └─ ✗ effectiveSecurity notEmpty — field effectiveSecurity is empty
+  deviation: "Public health check, intentionally unauthenticated" (api/openapi.yaml:32)
+```
+
+A selector that matches several subjects, such as `GET /health` in two specs, exits `2` and lists the pointer forms; `--spec` or a pointer form makes it unambiguous. An unknown or ambiguous control also exits `2`.

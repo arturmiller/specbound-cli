@@ -5,12 +5,20 @@ import {
   type CatalogSource,
   type CatalogStore,
   type Config,
+  type Control,
+  findControl,
   gitRoot,
   loadCatalog,
+  matchSubjects,
   type ObservationImport,
   parseCatalogSource,
   parseObservationImport,
+  pointerSelector,
+  type RevisionSnapshot,
+  readConfig,
+  readWorkingTree,
   SpecboundError,
+  type SubjectAddress,
 } from "../core/index.js";
 import { CONFIG_FILE, TOOL_NAME } from "../names.js";
 import type { CliIO } from "./main.js";
@@ -151,4 +159,77 @@ export async function readImports(paths: string[], cwd: string): Promise<Observa
     imports.push(parseObservationImport(file.display, await readFile(file.path)));
   }
   return imports;
+}
+
+/** The error of a run that finds no specs to assess. */
+export function noSpecsFound(): SpecboundError {
+  return new SpecboundError(
+    "config",
+    "no specs found",
+    `add specs: to ${CONFIG_FILE} or name files openapi.yaml / *.openapi.yaml`,
+  );
+}
+
+/**
+ * The repository, its working tree and the working tree's configuration. A configuration file
+ * named with `-c` must exist.
+ */
+export async function workingTree(
+  options: { repo?: string; config?: string },
+  io: CliIO,
+): Promise<{ repoDir: string; snapshot: RevisionSnapshot; config: Config | null }> {
+  const repoDir = await repositoryRoot(io.cwd, options.repo);
+  const snapshot = await readWorkingTree(repoDir);
+  const config = await readConfig(snapshot, await configPath(repoDir, io.cwd, options.config));
+  if (config === null && options.config !== undefined) {
+    throw new SpecboundError("config", `configuration file ${options.config} does not exist`);
+  }
+  return { repoDir, snapshot, config };
+}
+
+/** The one subject `selector` addresses, within `spec` if given; else a usage error. */
+export function oneSubject<T extends SubjectAddress>(
+  subjects: T[],
+  selector: string,
+  spec?: string,
+): T {
+  const matches = matchSubjects(subjects, selector, spec === undefined ? {} : { spec });
+  if (matches.length === 0) {
+    throw new SpecboundError(
+      "usage",
+      `no subject matches ${selector}`,
+      `list them with: ${TOOL_NAME} inspect subjects`,
+    );
+  }
+  if (matches.length > 1) {
+    throw new SpecboundError(
+      "usage",
+      `${selector} matches ${matches.length} subjects`,
+      `use --spec or one of: ${matches.map(pointerSelector).join(", ")}`,
+    );
+  }
+  return matches[0] as T;
+}
+
+/** The one control `text` (`ID` or `catalog-id:ID`) names in the adopted catalogs; else a usage error. */
+export function oneControl(
+  catalogs: CatalogRevision[],
+  text: string,
+): { catalog: CatalogRevision; control: Control } {
+  const matches = findControl(catalogs, text);
+  if (matches.length === 0) {
+    throw new SpecboundError(
+      "usage",
+      `unknown control ${text}`,
+      `adopted catalogs: ${catalogs.map((catalog) => catalog.id).join(", ")}`,
+    );
+  }
+  if (matches.length > 1) {
+    throw new SpecboundError(
+      "usage",
+      `control ${text} is ambiguous`,
+      `use one of: ${matches.map((match) => `${match.catalog.id}:${match.control.id}`).join(", ")}`,
+    );
+  }
+  return matches[0] as { catalog: CatalogRevision; control: Control };
 }

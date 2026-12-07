@@ -1,11 +1,10 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import pkg from "../../package.json" with { type: "json" };
 import { readImports } from "../../src/cli/context.js";
 import { main } from "../../src/cli/main.js";
@@ -13,42 +12,9 @@ import { validateContract } from "../../src/core/index.js";
 import { fixtureFiles } from "../helpers/fixtures.js";
 import { createRepo, type TestRepo } from "../helpers/git-repo.js";
 import { memoryIO } from "../helpers/io.js";
+import { basicRepo, catalogFiles, tempDir, testEnv } from "../helpers/repos.js";
 
 const run = promisify(execFile);
-const temps: string[] = [];
-
-afterEach(async () => {
-  for (const dir of temps.splice(0)) await rm(dir, { recursive: true, force: true });
-});
-
-async function tempDir(prefix: string): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), prefix));
-  temps.push(dir);
-  return dir;
-}
-
-/** Environment for a run: no colors, and a temporary catalog cache instead of the user's. */
-async function testEnv(extra: Record<string, string> = {}): Promise<Record<string, string>> {
-  return { NO_COLOR: "1", SPECBOUND_CACHE_DIR: await tempDir("specbound-cache-"), ...extra };
-}
-
-function catalogFiles(): Record<string, string> {
-  const files: Record<string, string> = {};
-  for (const [path, text] of Object.entries(fixtureFiles("catalogs/basic"))) {
-    files[`catalogs/basic/${path}`] = text;
-  }
-  return files;
-}
-
-/** test/fixtures/repos/basic at the root and the basic catalog at catalogs/basic, committed. */
-async function basicRepo(lifetime: "test" | "file" = "test"): Promise<TestRepo> {
-  const repo = await createRepo(
-    { ...fixtureFiles("repos/basic"), ...catalogFiles() },
-    { lifetime },
-  );
-  await repo.commit({}, "initial");
-  return repo;
-}
 
 const SPEC = "api/openapi.yaml";
 
@@ -918,10 +884,7 @@ describe("outputs", () => {
 describe("observation import", () => {
   /** The basic repository with the imported catalog at catalogs/imported, committed. */
   const imported = sharedRepo(async () => {
-    const files: Record<string, string> = { ...fixtureFiles("repos/basic") };
-    for (const [path, text] of Object.entries(fixtureFiles("catalogs/imported"))) {
-      files[`catalogs/imported/${path}`] = text;
-    }
+    const files = { ...fixtureFiles("repos/basic"), ...catalogFiles("imported") };
     const repo = await createRepo(files, { lifetime: "file" });
     await repo.commit({}, "initial");
     return repo;

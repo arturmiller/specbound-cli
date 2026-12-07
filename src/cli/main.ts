@@ -1,7 +1,8 @@
 import { Command, CommanderError, Option } from "commander";
-import { SpecboundError } from "../core/index.js";
+import { SpecboundError, type SubjectKind } from "../core/index.js";
 import { CONFIG_FILE, ISSUES_URL, TOOL_NAME } from "../names.js";
 import { type CheckOptions, runCheck } from "./check.js";
+import { runInspectEval, runInspectObservations, runInspectSubjects } from "./inspect.js";
 import { escapeControl, neutraliseWorkflowCommands } from "./render/escape.js";
 import { packageVersion } from "./version.js";
 
@@ -37,6 +38,13 @@ interface CheckCommandOptions extends GlobalOptions {
   json?: string;
   sarif?: string;
   markdown?: string;
+}
+
+interface InspectCommandOptions extends GlobalOptions {
+  spec?: string;
+  kind?: SubjectKind;
+  catalog?: string[];
+  observations?: string[];
 }
 
 function collect(value: string, previous: string[] = []): string[] {
@@ -160,6 +168,76 @@ export async function main(argv: string[], unguarded: CliIO): Promise<number> {
           sarif: options.sarif,
           markdown: options.markdown,
         },
+        io,
+      );
+    });
+
+  const inspect = program
+    .command("inspect")
+    .description("show subjects, observations and evaluations of the working tree");
+  const SPEC = "the spec the subject is in (repository-relative path)";
+  const OBSERVATIONS = "import file or directory of observations, repeatable";
+
+  inspect
+    .command("subjects")
+    .description("list the subjects with selector, kind, file and line")
+    .option("--spec <path>", "only subjects of this spec (repository-relative path)")
+    .addOption(
+      new Option("--kind <kind>", "only subjects of this kind").choices([
+        "api.operation",
+        "api.schema",
+        "api.document",
+      ]),
+    )
+    .action(async (_options: unknown, command: Command) => {
+      const options = command.optsWithGlobals<InspectCommandOptions>();
+      exitCode = await runInspectSubjects(
+        { repo: options.repo, config: options.config, spec: options.spec, kind: options.kind },
+        io,
+      );
+    });
+
+  inspect
+    .command("observations")
+    .description("print a subject's observations as JSON, each with its origin")
+    .argument("<selector>", "the subject, such as GET /users or schema:User")
+    .option("--spec <path>", SPEC)
+    .option("--observations <path>", OBSERVATIONS, collect)
+    .action(async (selector: string, _options: unknown, command: Command) => {
+      const options = command.optsWithGlobals<InspectCommandOptions>();
+      exitCode = await runInspectObservations(
+        {
+          repo: options.repo,
+          config: options.config,
+          spec: options.spec,
+          observations: options.observations ?? [],
+        },
+        selector,
+        io,
+      );
+    });
+
+  inspect
+    .command("eval")
+    .description("evaluate one control on one subject and show how the determination came about")
+    .argument("<control>", "the control: ID or catalog-id:ID")
+    .argument("<selector>", "the subject, such as GET /users or schema:User")
+    .option("--spec <path>", SPEC)
+    .option("--catalog <source>", "catalog source, repeatable; replaces the profile", collect)
+    .option("--observations <path>", OBSERVATIONS, collect)
+    .action(async (control: string, selector: string, _options: unknown, command: Command) => {
+      const options = command.optsWithGlobals<InspectCommandOptions>();
+      exitCode = await runInspectEval(
+        {
+          repo: options.repo,
+          config: options.config,
+          spec: options.spec,
+          catalog: options.catalog ?? [],
+          observations: options.observations ?? [],
+          offline: options.offline === true,
+        },
+        control,
+        selector,
         io,
       );
     });

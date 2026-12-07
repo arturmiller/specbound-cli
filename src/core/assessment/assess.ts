@@ -49,6 +49,8 @@ export interface CollectedSubjects {
   unassessable: SpecProblem[];
   notices: Notice[];
   importedCapabilities: string[];
+  /** The line of a JSON pointer in one of the specs; 1 when the spec or pointer is unknown. */
+  lineOf(spec: string, pointer: string): number;
 }
 
 /** Plain code-unit order, independent of the locale. */
@@ -88,12 +90,14 @@ async function collect(input: CollectInput): Promise<CollectedSubjects & { missi
   }
   const attached = attachImports(subjects, input.imports, input.catalogs);
   notices.push(...attached.notices);
+  const byPath = new Map(discovery.specs.map((spec) => [spec.path, spec]));
   return {
     specs: discovery.specs,
     subjects,
     unassessable,
     notices,
     importedCapabilities: attached.importedCapabilities,
+    lineOf: (spec, pointer) => byPath.get(spec)?.doc.lineOf(pointer) ?? 1,
     missing: discovery.missing,
   };
 }

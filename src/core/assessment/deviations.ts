@@ -23,7 +23,7 @@ function isMap(value: JsonValue | undefined): value is { [key: string]: JsonValu
 }
 
 /** `ID` or `catalogId:ID`, split at the last `:`. */
-function splitControl(control: string): { catalogId: string | null; controlId: string } {
+export function splitControl(control: string): { catalogId: string | null; controlId: string } {
   const index = control.lastIndexOf(":");
   if (index <= 0 || index === control.length - 1) {
     return { catalogId: null, controlId: control };

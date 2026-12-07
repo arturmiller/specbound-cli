@@ -19,13 +19,13 @@ import {
   SpecboundError,
   type UndeterminedPolicy,
 } from "../core/index.js";
-import { CONFIG_FILE } from "../names.js";
 import { type ColorMode, colors, useColor } from "./color.js";
 import {
   catalogSources,
   configPath,
   isCI,
   loadCatalogs,
+  noSpecsFound,
   readImports,
   repositoryRoot,
 } from "./context.js";
@@ -140,11 +140,7 @@ function checkHeadSpecs(assessment: Assessment, base: Assessment | null, io: Cli
   if (assessesNothing(assessment) && (base === null || assessesNothing(base))) {
     // Discovery may say why it found nothing, such as a skipped Swagger 2.0 file.
     for (const notice of assessment.notices) io.stderr(`${noticeLine(notice, colors(false))}\n`);
-    throw new SpecboundError(
-      "config",
-      "no specs found",
-      `add specs: to ${CONFIG_FILE} or name files openapi.yaml / *.openapi.yaml`,
-    );
+    throw noSpecsFound();
   }
 }
 
