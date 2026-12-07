@@ -175,6 +175,45 @@ describe("compare", () => {
     expect(c.coverageLoss).toEqual([problem]);
   });
 
+  it("a head finding inside a spec the base could not assess is not compared", () => {
+    const broken = { path: "api.yaml", pointer: "", explanation: "broken" };
+    const violation = finding("v");
+    const undetermined = finding("u", { reason: "undetermined", on: LEGACY });
+    const accepted = finding("a", { deviation: true });
+    const elsewhere = finding("x", {
+      on: subject("other.yaml", "api.operation", "GET /x", "/paths/~1x/get"),
+    });
+    const c = compare(
+      assessment({ unassessable: [broken] }),
+      assessment({
+        findings: [violation, undetermined, accepted, elsewhere],
+        subjects: [DOC, USERS, LEGACY],
+      }),
+    );
+    expect(c.findings.map((x) => [x.finding.fingerprint, x.classification, x.at])).toEqual([
+      ["v", "not-compared", "head"],
+      ["u", "not-compared", "head"],
+      ["a", "accepted", "head"],
+      ["x", "new", "head"],
+    ]);
+  });
+
+  it("only head findings under a base unassessable area are not compared", () => {
+    const area = { path: "api.yaml", pointer: "/paths/~1users", explanation: "bad $ref" };
+    const users = finding("users");
+    const legacy = finding("legacy", { on: LEGACY });
+    const known = finding("known");
+    const c = compare(
+      assessment({ findings: [known], unassessable: [area], subjects: [DOC, LEGACY] }),
+      assessment({ findings: [users, legacy, known], subjects: [DOC, USERS, LEGACY] }),
+    );
+    expect(c.findings.map((x) => [x.finding.fingerprint, x.classification])).toEqual([
+      ["users", "not-compared"],
+      ["legacy", "new"],
+      ["known", "existing"],
+    ]);
+  });
+
   it("orders head findings first, then base-only findings", () => {
     const baseOnly = finding("gone");
     const headFirst = finding("a", { on: LEGACY });

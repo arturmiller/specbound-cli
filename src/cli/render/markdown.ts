@@ -92,6 +92,7 @@ function comparisonSections(report: Report): { heading: string; blocks: string[]
     ...section("New undetermined", of("new-undetermined").map(item)),
     ...section("Unassessable", report.unassessable.map(problemItem)),
     ...section("Previously undetermined, now a violation", of("previously-undetermined").map(item)),
+    ...section("Not compared", of("not-compared").map(item)),
     ...section(
       "Fixed",
       of("fixed")

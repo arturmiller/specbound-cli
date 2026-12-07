@@ -249,6 +249,7 @@ function comparisonBody(report: Report, c: Colors, options: BodyOptions): string
   const fresh = of("new");
   const newUndetermined = of("new-undetermined");
   const previously = of("previously-undetermined");
+  const notCompared = of("not-compared");
   const fixed = of("fixed");
   const existing = of("existing");
   const accepted = of("accepted");
@@ -282,6 +283,12 @@ function comparisonBody(report: Report, c: Colors, options: BodyOptions): string
   if (previously.length > 0) {
     paragraphs.push([c.yellow(`! ${previously.length} previously undetermined, now a violation`)]);
     for (const finding of previously) paragraphs.push(findingBlock(finding, c, options.quiet));
+  }
+  if (notCompared.length > 0) {
+    paragraphs.push([
+      c.yellow(`! ${notCompared.length} not compared (the base could not be assessed)`),
+    ]);
+    for (const finding of notCompared) paragraphs.push(findingBlock(finding, c, options.quiet));
   }
   if (report.removals.length > 0) paragraphs.push(["removed", ...report.removals.map(removalLine)]);
   if (fixed.length > 0) {

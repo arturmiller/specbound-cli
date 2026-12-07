@@ -109,6 +109,31 @@ describe("decideGate", () => {
       expect(decideGate(input, "new", "warn").blocking).toEqual([newError]);
     });
 
+    it("not-compared findings never block under gate new, but do under gate all", () => {
+      const notComparedError = finding("NC-001");
+      const notComparedUndetermined = finding("NC-002", { reason: "undetermined" });
+      const head: Assessment = {
+        ...assessment,
+        unassessable: [],
+        findings: [notComparedError, notComparedUndetermined],
+      };
+      const notCompared: Comparison = {
+        findings: [
+          { classification: "not-compared", finding: notComparedError, at: "head" },
+          { classification: "not-compared", finding: notComparedUndetermined, at: "head" },
+        ],
+        coverageLoss: [],
+        removals: [],
+      };
+      for (const policy of ["warn", "fail"] as const) {
+        expect(decideGate({ head, comparison: notCompared }, "new", policy).blocking).toEqual([]);
+      }
+      expect(decideGate({ head, comparison: notCompared }, "all", "fail").blocking).toEqual([
+        notComparedError,
+        notComparedUndetermined,
+      ]);
+    });
+
     it("gate all ignores the comparison", () => {
       expect(decideGate(input, "all", "warn")).toEqual({
         blocking: [failError],

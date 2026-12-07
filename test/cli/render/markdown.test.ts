@@ -219,6 +219,30 @@ describe("renderMarkdown", () => {
     }
   });
 
+  it("lists findings the base could not assess as not compared, after previously undetermined", () => {
+    const other = {
+      kind: "api.operation" as const,
+      spec: "api/other.yaml",
+      pointer: "/paths/~1x/get",
+      selector: "GET /x",
+    };
+    const notComparedBase = assessment(BASE_SHA, {
+      findings: [finding("OP-007", { reason: "undetermined", subject: other })],
+      unassessable: [{ path: "api/openapi.yaml", pointer: "", explanation: "not valid YAML" }],
+      subjects: [],
+    });
+    const notComparedHead = assessment("working-tree", {
+      findings: [finding("OP-007", { subject: other }), finding("OP-001")],
+    });
+    const out = renderMarkdown(buildReport(run(notComparedHead, notComparedBase)));
+    expect(out.startsWith("## specbound: No new violations\n")).toBe(true);
+    const previouslyAt = out.indexOf("### Previously undetermined, now a violation (1)");
+    const notComparedAt = out.indexOf("### Not compared (1)");
+    expect(previouslyAt).toBeGreaterThan(-1);
+    expect(notComparedAt).toBeGreaterThan(previouslyAt);
+    expect(out.slice(notComparedAt)).toContain("**OP\\-001**");
+  });
+
   it("has no notices section without notices", () => {
     const out = renderMarkdown(buildReport(run(headA, baseA)));
     expect(out).not.toContain("### Notices");

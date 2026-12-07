@@ -121,6 +121,16 @@ describe("renderSarif", () => {
     ]);
   });
 
+  it("a comparison SARIF leaves out findings the base could not assess", () => {
+    const base: Assessment = {
+      ...assessment(BASE_SHA, []),
+      unassessable: [{ path: "api/openapi.yaml", pointer: "", explanation: "not valid YAML" }],
+    };
+    const report = buildReport(run(assessment("working-tree", [finding("OP-001")]), base));
+    expect(report.findings.map((item) => item.classification)).toEqual(["not-compared"]);
+    expect(sarif(renderSarif(report)).runs[0]?.results).toEqual([]);
+  });
+
   it("adoption mode has no results", () => {
     const base = assessment(BASE_SHA, []);
     const head = assessment("working-tree", [finding("OP-001")]);

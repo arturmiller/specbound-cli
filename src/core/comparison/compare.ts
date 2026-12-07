@@ -72,11 +72,17 @@ export function compare(base: Assessment, head: Assessment): Comparison {
 
   const findings: ClassifiedFinding[] = head.findings.map((finding) => {
     const baseFinding = baseByFingerprint.get(finding.fingerprint);
+    const state = stateOf(finding);
+    // The base could not assess this part, so its absence there says nothing: not compared.
+    if (
+      state !== "accepted" &&
+      baseFinding === undefined &&
+      inArea(finding.subject, base.unassessable)
+    ) {
+      return { classification: "not-compared", finding, at: "head" };
+    }
     return {
-      classification: classifyHead(
-        stateOf(finding),
-        baseFinding === undefined ? null : stateOf(baseFinding),
-      ),
+      classification: classifyHead(state, baseFinding === undefined ? null : stateOf(baseFinding)),
       finding,
       at: "head",
     };

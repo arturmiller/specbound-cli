@@ -65,6 +65,13 @@ flowchart TD
 - **New unassessable part:** a part that is new at the head and cannot be
   assessed (for example a new spec that does not parse) is coverage loss. It
   blocks, because a change must not add specs that escape assessment.
+- **Head findings inside a base unassessable area** (for example a spec that
+  did not parse at the base and parses at the head) are `not-compared`, both
+  violations and undetermined findings, when the base has no finding with
+  the same fingerprint and the finding is not accepted: the base cannot tell
+  whether they are new. "Inside" means the same spec and an area pointer
+  that is empty, equal to the subject pointer or a `/`-prefix of it. They
+  block only with `--gate all`; SARIF leaves them out when comparing.
 - **Base findings inside a head unassessable area** are left out of the
   classification (neither `fixed` nor `removed`); the area is reported as
   coverage loss instead.

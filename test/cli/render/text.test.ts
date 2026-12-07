@@ -225,6 +225,31 @@ describe("renderText", () => {
     expect(lines.at(-2)).toBe("blocked: 1 new undetermined");
   });
 
+  it("lists findings the base could not assess as not compared, after previously undetermined", () => {
+    const other = {
+      kind: "api.operation" as const,
+      spec: "api/other.yaml",
+      pointer: "/paths/~1x/get",
+      selector: "GET /x",
+    };
+    const notComparedBase = assessment(BASE_SHA, {
+      findings: [finding("OP-007", { reason: "undetermined", subject: other })],
+      unassessable: [{ path: "api/openapi.yaml", pointer: "", explanation: "not valid YAML" }],
+      subjects: [],
+    });
+    const notComparedHead = assessment("working-tree", {
+      findings: [finding("OP-007", { subject: other }), finding("OP-001")],
+    });
+    const lines = textOf(buildReport(run(notComparedHead, notComparedBase))).split("\n");
+    const previouslyAt = lines.indexOf("! 1 previously undetermined, now a violation");
+    const notComparedAt = lines.indexOf("! 1 not compared (the base could not be assessed)");
+    expect(previouslyAt).toBeGreaterThan(-1);
+    expect(notComparedAt).toBeGreaterThan(previouslyAt);
+    expect(lines.slice(notComparedAt)).toContain(`${"  OP-001  Title of OP-001".padEnd(69)}error`);
+    expect(lines.slice(previouslyAt, notComparedAt).join("\n")).not.toContain("OP-001");
+    expect(lines.at(-2)).toBe("ok: nothing blocks");
+  });
+
   it("escapes control characters from the repository and the refs", () => {
     const esc = "\u001b[2J";
     const baseA = assessment(BASE_SHA, {

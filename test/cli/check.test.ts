@@ -645,6 +645,23 @@ describe("comparison", () => {
     ),
   );
 
+  // The base's spec is not valid YAML; the head repairs it, keeping its debt.
+  const repaired = sharedRepo(() =>
+    featureRepo(
+      { [SPEC]: basicSpec() },
+      { ...fixtureFiles("repos/basic"), [SPEC]: "openapi: [\n" },
+    ),
+  );
+
+  it("findings in a spec the base could not assess are not compared and do not block", async () => {
+    const io = memoryIO({ cwd: repaired().dir, env: await testEnv() });
+    expect(await main(["check", "--base", "main"], io)).toBe(0);
+    expect(io.out()).toContain("! 3 not compared (the base could not be assessed)\n\n  DOC-001");
+    expect(io.out()).toContain("  OP-001  Every operation has an operationId");
+    expect(io.out()).not.toContain("new violation");
+    expect(lastLine(io.out())).toBe("ok: nothing blocks");
+  });
+
   it("a configured spec deleted at the head is a removal", async () => {
     const io = memoryIO({ cwd: renamed().dir, env: await testEnv() });
     expect(await main(["check", "--base", "main"], io)).toBe(0);
