@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -865,6 +865,27 @@ describe("outputs", () => {
     expect(await main([...argv, "--sarif", "missing/dir/out.sarif"], io)).toBe(2);
     expect(existsSync(join(io.cwd, "out.json"))).toBe(false);
     expect(io.err()).toBe("error: cannot write missing/dir/out.sarif: directory does not exist\n");
+    expect(io.out()).toBe("");
+  });
+
+  it("an output path that is a directory exits 2 and writes nothing", async () => {
+    const io = memoryIO({ cwd: await tempDir("specbound-out-"), env: await testEnv() });
+    await mkdir(join(io.cwd, "reports"));
+    const argv = ["check", "-C", basic().dir, "--json", "out.json", "--sarif", "reports"];
+    expect(await main(argv, io)).toBe(2);
+    expect(io.err()).toBe("error: cannot write reports: is a directory\n");
+    expect(existsSync(join(io.cwd, "out.json"))).toBe(false);
+    expect(io.out()).toBe("");
+  });
+
+  it("two outputs naming the same file are a usage error", async () => {
+    const io = memoryIO({ cwd: await tempDir("specbound-out-"), env: await testEnv() });
+    const argv = ["check", "-C", basic().dir, "--json", "out.txt", "--markdown", "./out.txt"];
+    expect(await main(argv, io)).toBe(2);
+    expect(io.err()).toBe(
+      `error: --json and --markdown name the same file ${join(io.cwd, "out.txt")}\n`,
+    );
+    expect(existsSync(join(io.cwd, "out.txt"))).toBe(false);
     expect(io.out()).toBe("");
   });
 

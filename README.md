@@ -37,6 +37,6 @@ The text report goes to stdout. Machine-readable outputs go to files:
 | `--sarif <path>`    | SARIF 2.1.0 for code scanning; when comparing, only new findings                |
 | `--markdown <path>` | a Markdown summary; appends to an existing file, such as `$GITHUB_STEP_SUMMARY` |
 
-`-` writes one of them to stdout instead of the text report. Outputs are written whether or not the check blocks, and never after a usage or configuration error.
+`-` writes one of them to stdout instead of the text report. Outputs are written whether or not the check blocks. Every output path is checked before anything is written (its directory must exist, it must not be a directory, and no two options may name the same file), so a usage or configuration error leaves no output behind. Only a failure while writing, such as a full disk, can leave the outputs written before it.
 
 Exit codes: `0` nothing blocks, `1` something blocks, `2` usage or configuration error, `3` internal error.

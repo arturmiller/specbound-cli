@@ -15,6 +15,7 @@ export interface OutputPaths {
 const STDOUT = "-";
 
 interface Output {
+  option: "--json" | "--sarif" | "--markdown";
   /** The option value, as the user wrote it. */
   path: string;
   render: (report: Report) => string;
@@ -25,16 +26,22 @@ function outputsOf(paths: OutputPaths): Output[] {
   const outputs: Output[] = [];
   if (paths.json !== undefined) {
     outputs.push({
+      option: "--json",
       path: paths.json,
       render: (report) => `${JSON.stringify(report, null, 2)}\n`,
       append: false,
     });
   }
   if (paths.sarif !== undefined) {
-    outputs.push({ path: paths.sarif, render: renderSarif, append: false });
+    outputs.push({ option: "--sarif", path: paths.sarif, render: renderSarif, append: false });
   }
   if (paths.markdown !== undefined) {
-    outputs.push({ path: paths.markdown, render: renderMarkdown, append: true });
+    outputs.push({
+      option: "--markdown",
+      path: paths.markdown,
+      render: renderMarkdown,
+      append: true,
+    });
   }
   return outputs;
 }
@@ -44,6 +51,33 @@ async function isDirectory(path: string): Promise<boolean> {
     (stats) => stats.isDirectory(),
     () => false,
   );
+}
+
+/** A resolved path as the file system compares it: case-insensitively on Windows. */
+function sameFileKey(file: string): string {
+  return process.platform === "win32" ? file.toLowerCase() : file;
+}
+
+/** Reject targets that cannot be written: a missing directory, a directory, a file named twice. */
+async function checkTargets(files: Output[], cwd: string): Promise<void> {
+  const seen = new Map<string, Output>();
+  for (const output of files) {
+    const file = resolve(cwd, output.path);
+    if (!(await isDirectory(dirname(file)))) {
+      throw new SpecboundError("usage", `cannot write ${output.path}: directory does not exist`);
+    }
+    if (await isDirectory(file)) {
+      throw new SpecboundError("usage", `cannot write ${output.path}: is a directory`);
+    }
+    const earlier = seen.get(sameFileKey(file));
+    if (earlier !== undefined) {
+      throw new SpecboundError(
+        "usage",
+        `${earlier.option} and ${output.option} name the same file ${file}`,
+      );
+    }
+    seen.set(sameFileKey(file), output);
+  }
 }
 
 /** What to write before `text` so that one blank line separates it from `existing`. */
@@ -64,9 +98,10 @@ async function readExisting(file: string): Promise<string> {
 /**
  * Write the report outputs: report.json, SARIF and the Markdown summary. Paths are resolved
  * against `io.cwd`; `-` means stdout. The Markdown summary is appended to an existing file, the
- * others overwrite. Every target is checked before anything is written, so a usage error leaves
- * no output behind. Returns whether an output took stdout, in which case the caller prints no
- * text report.
+ * others overwrite. Every target is checked and every output rendered before anything is
+ * written, so a usage error or a rendering failure leaves no output behind; only an I/O error
+ * while writing can leave the outputs written before it. Returns whether an output took stdout,
+ * in which case the caller prints no text report.
  */
 export async function writeOutputs(
   report: Report,
@@ -82,15 +117,12 @@ export async function writeOutputs(
     );
   }
   const files = outputs.filter((output) => output.path !== STDOUT);
-  for (const output of files) {
-    if (!(await isDirectory(dirname(resolve(io.cwd, output.path))))) {
-      throw new SpecboundError("usage", `cannot write ${output.path}: directory does not exist`);
-    }
-  }
+  await checkTargets(files, io.cwd);
+  const rendered = outputs.map((output) => ({ output, text: output.render(report) }));
 
-  for (const output of files) {
+  for (const { output, text } of rendered) {
+    if (output.path === STDOUT) continue;
     const file = resolve(io.cwd, output.path);
-    const text = output.render(report);
     try {
       if (output.append) {
         await appendFile(file, separator(await readExisting(file)) + text);
@@ -102,6 +134,6 @@ export async function writeOutputs(
       throw new SpecboundError("usage", `cannot write ${output.path}: ${reason}`);
     }
   }
-  for (const output of toStdout) io.stdout(output.render(report));
+  for (const { output, text } of rendered) if (output.path === STDOUT) io.stdout(text);
   return { stdoutTaken: toStdout.length > 0 };
 }
