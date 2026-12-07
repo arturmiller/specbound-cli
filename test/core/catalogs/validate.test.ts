@@ -7,12 +7,14 @@ import { snap } from "../../helpers/snapshot.js";
 
 const from = { source: "path:./x", commit: null };
 
-/** The basic catalog with a text edit applied to each named file, and extra files. */
+/** The basic catalog without its tests, with a text edit applied to each named file, and extra files. */
 function basicWith(
   edits: Record<string, (text: string) => string>,
   extra: Record<string, string> = {},
 ) {
-  const files = fixtureFiles("catalogs/basic");
+  const files = Object.fromEntries(
+    Object.entries(fixtureFiles("catalogs/basic")).filter(([path]) => !path.startsWith("tests/")),
+  );
   for (const [path, edit] of Object.entries(edits)) {
     const text = files[path];
     if (text === undefined) throw new Error(`no file ${path}`);
@@ -139,10 +141,14 @@ describe("validateCatalog", () => {
       ...rest,
       capabilitySchemas: Object.keys(capabilitySchemas),
     });
-    for (const dir of ["catalogs/basic", "catalogs/imported"]) {
+    const tests: Record<string, string[]> = {
+      "catalogs/basic": ["tests/basic.yaml"],
+      "catalogs/imported": [],
+    };
+    for (const [dir, files] of Object.entries(tests)) {
       const result = await validateCatalog(fixtureSnapshot(dir), from);
       expect(result.problems).toEqual([]);
-      expect(result.tests).toEqual([]);
+      expect(result.tests).toEqual(files);
       expect(result.catalog).not.toBeNull();
       expect(comparable(result.catalog as CatalogRevision)).toEqual(
         comparable(await loadCatalog(fixtureSnapshot(dir), from)),

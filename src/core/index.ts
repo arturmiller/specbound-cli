@@ -30,6 +30,12 @@ export type { CatalogSource } from "./catalogs/source.js";
 export { isFullSha, parseCatalogSource, pinnedSource } from "./catalogs/source.js";
 export type { ResolvedRef } from "./catalogs/store.js";
 export { CatalogStore, defaultCacheDir } from "./catalogs/store.js";
+export type {
+  CatalogTestResult,
+  ExpectedDetermination,
+  TestDifference,
+} from "./catalogs/tests.js";
+export { runCatalogTests, updateExpectations } from "./catalogs/tests.js";
 export type { CatalogProblem, CatalogValidation } from "./catalogs/validate.js";
 export { formatCatalogProblem, validateCatalog } from "./catalogs/validate.js";
 export type { Classification, ClassifiedFinding, Comparison } from "./comparison/compare.js";

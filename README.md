@@ -40,6 +40,7 @@ specbound catalog resolve SOURCE
 
 ```sh
 specbound catalog validate [PATH]
+specbound catalog test [PATH] [--update]
 ```
 
 `catalog validate` checks the catalog in a local directory (default: the current directory) and prints every problem with its file and line, such as `controls/OP-001.yaml:8: operator nope is not supported`, then the number of problems, and exits `1`. A clean catalog prints `ok  <id> <version>: <n> controls, <m> test files` and exits `0`; a missing directory exits `2`. `.git`, `node_modules` and symbolic links are skipped. It checks:
@@ -64,6 +65,17 @@ expect: # control id → selector → expected determination
 ```
 
 An expected determination is `satisfied`, `fail` (not satisfied, reason fail), `undetermined` (not satisfied, reason undetermined) or `not-applicable` (the control does not apply). `catalog validate` checks that each test file has this format, that its `spec` and `observations` files exist in the catalog and that every control in `expect` is a control of the catalog. Problems in test files do not stop `check` from using the catalog.
+
+`catalog test` runs the tests of the catalog in a local directory (default: the current directory). Each test file assesses its `spec`, with its `observations` imported, against this catalog alone and compares the listed control and subject pairs with the actual determinations; a listed pair whose control does not apply to the subject is `not-applicable`. A passing test file prints `✓ tests/basic.yaml (10 expectations)`; a failing one prints its problems (a spec that cannot be assessed, a selector that matches no subject) and each difference as a diff:
+
+```text
+✗ tests/basic.yaml
+  - SEC-001  GET /health: satisfied
+  + SEC-001  GET /health: fail — field effectiveSecurity is empty
+1 of 1 test files failed
+```
+
+It exits `1` when a test file fails, when the catalog has problems (printed as `catalog validate` prints them) or when there are no test files. With `--update`, each test file without problems gets as its `expect` the actual determination of every control on every subject it applies to, and counts as passed. Only `expect` is rewritten; everything else in the file, comments included, is kept.
 
 ### Comparing with a base
 

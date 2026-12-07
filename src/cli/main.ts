@@ -1,7 +1,7 @@
 import { Argument, Command, CommanderError, Option } from "commander";
 import { SCHEMA_NAMES, type SchemaName, SpecboundError, type SubjectKind } from "../core/index.js";
 import { CONFIG_FILE, ISSUES_URL, TOOL_NAME } from "../names.js";
-import { runCatalogResolve, runCatalogValidate } from "./catalog.js";
+import { runCatalogResolve, runCatalogTest, runCatalogValidate } from "./catalog.js";
 import { type CheckOptions, runCheck } from "./check.js";
 import { runExplain } from "./explain.js";
 import { runInit } from "./init.js";
@@ -313,6 +313,15 @@ export async function main(argv: string[], unguarded: CliIO): Promise<number> {
     .argument("[path]", "the catalog directory (default: the current directory)")
     .action(async (path: string | undefined) => {
       exitCode = await runCatalogValidate(path, io);
+    });
+
+  catalog
+    .command("test")
+    .description("run a catalog's tests and print where determinations differ from expectations")
+    .argument("[path]", "the catalog directory (default: the current directory)")
+    .option("--update", "rewrite the expectations of each test file to the actual determinations")
+    .action(async (path: string | undefined, options: { update?: boolean }) => {
+      exitCode = await runCatalogTest(path, { update: options.update === true }, io);
     });
 
   program
