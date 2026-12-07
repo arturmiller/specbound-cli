@@ -254,6 +254,34 @@ describe("renderText", () => {
     expect(lines.at(-2)).toBe("ok: nothing blocks");
   });
 
+  it("shows the origin of accepted and fixed imported findings", () => {
+    const imported = {
+      capability: "acme.lint/v1",
+      origin: { kind: "import" as const, name: "acme-lint", version: "1.0.0" },
+    };
+    const base = assessment(BASE_SHA, {
+      findings: [finding("LINT-003", imported)],
+      importedCapabilities: ["acme.lint/v1"],
+    });
+    const head = assessment("working-tree", {
+      findings: [
+        finding("LINT-004", {
+          ...imported,
+          deviation: { justification: "Known lint noise", path: ".specbound.yaml", line: 4 },
+        }),
+      ],
+      importedCapabilities: ["acme.lint/v1"],
+    });
+    const lines = textOf(buildReport(run(head, base))).split("\n");
+    const fixedAt = lines.indexOf("fixed");
+    expect(fixedAt).toBeGreaterThan(-1);
+    expect(lines[fixedAt + 1]).toBe(`${"  LINT-003  Title of LINT-003".padEnd(69)}error`);
+    expect(lines[fixedAt + 3]).toBe("    observation from acme-lint 1.0.0");
+    const justifiedAt = lines.indexOf("    justification: Known lint noise");
+    expect(justifiedAt).toBeGreaterThan(fixedAt);
+    expect(lines[justifiedAt + 1]).toBe("    observation from acme-lint 1.0.0");
+  });
+
   it("shows the origin of an imported finding", () => {
     const head = assessment("working-tree", {
       findings: [

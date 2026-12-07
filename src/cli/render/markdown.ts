@@ -43,17 +43,25 @@ function head(finding: ReportFinding): string {
   return `**${e(finding.controlId)}** ${e(finding.controlTitle)}: ${selector} (${e(finding.location.path)}:${finding.location.line})`;
 }
 
-function item(finding: ReportFinding): string {
+/** `text` with ` · observation from …` appended for a finding on imported observations. */
+function withOrigin(text: string, finding: ReportFinding): string {
   const origin = originText(finding);
-  const explanation = e(finding.explanation) + (origin === null ? "" : ` · ${e(origin)}`);
-  const lines = [head(finding), explanation];
+  return origin === null ? text : `${text} · ${e(origin)}`;
+}
+
+function item(finding: ReportFinding): string {
+  const lines = [head(finding), withOrigin(e(finding.explanation), finding)];
   if (finding.remediation !== null) lines.push(`Fix: ${e(finding.remediation)}`);
   return `- ${lines.join("<br>\n  ")}`;
 }
 
 function acceptedItem(finding: ReportFinding): string {
   const justification = finding.deviation?.justification ?? "";
-  return `- ${head(finding)}<br>\n  Justification: ${e(justification)}`;
+  return withOrigin(`- ${head(finding)}<br>\n  Justification: ${e(justification)}`, finding);
+}
+
+function fixedItem(finding: ReportFinding): string {
+  return withOrigin(`- ${head(finding)}`, finding);
 }
 
 function problemItem(problem: ReportProblem): string {
@@ -96,12 +104,7 @@ function comparisonSections(report: Report): { heading: string; blocks: string[]
     ...section("Unassessable", report.unassessable.map(problemItem)),
     ...section("Previously undetermined, now a violation", of("previously-undetermined").map(item)),
     ...section("Not compared", of("not-compared").map(item)),
-    ...section(
-      "Fixed",
-      of("fixed")
-        .map(head)
-        .map((line) => `- ${line}`),
-    ),
+    ...section("Fixed", of("fixed").map(fixedItem)),
     ...section("Accepted", of("accepted").map(acceptedItem)),
     ...section(
       "Removed",
