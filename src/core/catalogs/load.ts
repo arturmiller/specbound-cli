@@ -1,6 +1,11 @@
 import { validateContract } from "../contracts/validate.js";
 import { DocumentError, loadDocument } from "../documents/load.js";
 import { SpecboundError } from "../errors.js";
+import {
+  type CapabilityValidator,
+  compileCapabilitySchema,
+  isBuiltinCapability,
+} from "../observations/capabilities.js";
 import { isSafeRepoPath, type RevisionSnapshot } from "../revision/snapshot.js";
 import type { CatalogRevision, Control } from "./model.js";
 
@@ -37,6 +42,40 @@ async function readValidated<T>(
     throw invalid(source, `${path}: ${errors.join("; ")}`);
   }
   return value as T;
+}
+
+/** `acme.lint/v1` → `capabilities/acme.lint/v1.schema.json`. */
+function schemaPath(capability: string): string {
+  return `capabilities/${capability}.schema.json`;
+}
+
+/** The validators of the schemas shipped for the declared capabilities that are not built in. */
+async function readCapabilitySchemas(
+  snapshot: RevisionSnapshot,
+  source: string,
+  capabilities: string[],
+): Promise<Record<string, CapabilityValidator>> {
+  const schemas: Record<string, CapabilityValidator> = {};
+  for (const capability of capabilities) {
+    const path = schemaPath(capability);
+    const bytes = await snapshot.read(path);
+    if (bytes === undefined) {
+      continue;
+    }
+    if (isBuiltinCapability(capability)) {
+      throw invalid(source, `${path}: built-in capability ${capability} cannot have a schema`);
+    }
+    const value = loadDocument(path, bytes).value;
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+      throw invalid(source, `${path}: a capability schema must be a JSON object`);
+    }
+    try {
+      schemas[capability] = compileCapabilitySchema(value);
+    } catch (error) {
+      throw invalid(source, `${path}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  return schemas;
 }
 
 async function load(
@@ -76,6 +115,7 @@ async function load(
     commit: from.commit,
     capabilities,
     controls,
+    capabilitySchemas: await readCapabilitySchemas(snapshot, from.source, capabilities),
   };
 }
 

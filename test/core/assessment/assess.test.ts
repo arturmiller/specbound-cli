@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { assess } from "../../../src/core/assessment/assess.js";
+import { assess, collectSubjects } from "../../../src/core/assessment/assess.js";
 import { loadCatalog } from "../../../src/core/catalogs/load.js";
 import type { CatalogRevision } from "../../../src/core/catalogs/model.js";
+import { parseObservationImport } from "../../../src/core/observations/import.js";
 import { fixtureSnapshot } from "../../helpers/fixtures.js";
 import { snap } from "../../helpers/snapshot.js";
 
@@ -74,6 +75,55 @@ describe("assess", () => {
       "schema:User",
       "schema:Address",
     ]);
+  });
+
+  it("lists no imported capabilities without imports", async () => {
+    const a = await assess({
+      snapshot: fixtureSnapshot("repos/basic"),
+      catalogs: [basicCatalog],
+      specs: null,
+    });
+    expect(a.importedCapabilities).toEqual([]);
+  });
+
+  it("collects the subjects of every spec with imported observations attached", async () => {
+    const file = {
+      schemaVersion: 1,
+      origin: { name: "acme-lint", version: "2.0.0" },
+      observations: [
+        { subject: "GET /health", capability: "acme.lint/v1", value: { clean: true } },
+        { subject: "GET /missing", capability: "acme.lint/v1", value: { clean: true } },
+      ],
+    };
+    const collected = await collectSubjects({
+      snapshot: fixtureSnapshot("repos/basic"),
+      specs: null,
+      imports: [
+        parseObservationImport("lint.json", new TextEncoder().encode(JSON.stringify(file))),
+      ],
+      catalogs: [basicCatalog],
+    });
+    expect(collected.specs.map((spec) => spec.path)).toEqual(["api/openapi.yaml"]);
+    expect(collected.subjects.map((s) => s.selector)).toEqual([
+      "doc:api/openapi.yaml",
+      "GET /users",
+      "POST /users",
+      "GET /health",
+      "schema:User",
+      "schema:Address",
+    ]);
+    const health = collected.subjects[3];
+    expect(health?.observations["acme.lint/v1"]).toEqual({ clean: true });
+    expect(health?.origins).toEqual({
+      "openapi.operation/v1": { kind: "built-in" },
+      "acme.lint/v1": { kind: "import", name: "acme-lint", version: "2.0.0" },
+    });
+    expect(collected.subjects[0]?.origins).toEqual({ "openapi.document/v1": { kind: "built-in" } });
+    expect(collected.unassessable).toEqual([]);
+    expect(collected.notices).toEqual([
+      { level: "warning", message: "lint.json: no subject matches GET /missing" },
+    ]);
+    expect(collected.importedCapabilities).toEqual(["acme.lint/v1"]);
   });
 
   it("assessment is deterministic", async () => {

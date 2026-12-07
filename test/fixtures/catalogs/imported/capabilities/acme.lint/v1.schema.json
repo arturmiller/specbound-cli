@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "clean": { "type": "boolean" },
+    "name": { "type": "string", "pattern": "^(a+)+$" }
+  },
+  "required": ["clean"]
+}

@@ -35,6 +35,7 @@ const CATALOG: CatalogRevision = {
   commit: null,
   capabilities: [],
   controls: [],
+  capabilitySchemas: {},
 };
 
 function finding(controlId: string, overrides: Partial<Finding> = {}): Finding {
@@ -55,6 +56,8 @@ function finding(controlId: string, overrides: Partial<Finding> = {}): Finding {
     explanation: `${controlId} is violated`,
     location: { path: USERS.spec, line: USERS.line },
     deviation: null,
+    capability: "openapi.operation/v1",
+    origin: { kind: "built-in" },
     ...overrides,
   };
 }
@@ -72,6 +75,7 @@ function assessment(revision: string, parts: Partial<Assessment>): Assessment {
     findings: [],
     subjects: [USERS],
     notices: [],
+    importedCapabilities: [],
     ...parts,
   };
 }

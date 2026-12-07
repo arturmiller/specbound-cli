@@ -1,0 +1,9 @@
+apiVersion: specbound.example/v1alpha2
+kind: Catalog
+metadata:
+  id: org.example.imported
+  version: 1.0.0
+controls:
+  - controls/LINT-001.yaml
+requiresCapabilities:
+  - acme.lint/v1

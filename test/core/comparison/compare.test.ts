@@ -32,6 +32,7 @@ function assessment(parts: {
     findings: parts.findings ?? [],
     subjects: parts.subjects ?? [],
     notices: [],
+    importedCapabilities: [],
   };
 }
 
@@ -56,6 +57,8 @@ function finding(
     explanation: "e",
     location: { path: on.spec, line: 1 },
     deviation: options.deviation ? { justification: "j", path: on.spec, line: 1 } : null,
+    capability: "openapi.operation/v1",
+    origin: { kind: "built-in" },
   };
 }
 

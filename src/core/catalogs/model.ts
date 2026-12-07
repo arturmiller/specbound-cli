@@ -1,3 +1,5 @@
+import type { CapabilityValidator } from "../observations/capabilities.js";
+
 export type Severity = "error" | "warning";
 
 export interface Control {
@@ -20,4 +22,6 @@ export interface CatalogRevision {
   commit: string | null;
   capabilities: string[];
   controls: Control[];
+  /** Capability id → the validator of the schema the catalog ships for it. */
+  capabilitySchemas: Record<string, CapabilityValidator>;
 }

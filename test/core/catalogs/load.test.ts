@@ -5,7 +5,8 @@ import { loadCatalog } from "../../../src/core/catalogs/load.js";
 import { CONTRACTS_DIR, validateContract } from "../../../src/core/contracts/validate.js";
 import { SpecboundError } from "../../../src/core/errors.js";
 import { CATALOG_API_VERSION, TOOL_NAME } from "../../../src/names.js";
-import { editedFixture, fixtureSnapshot } from "../../helpers/fixtures.js";
+import { editedFixture, fixtureFiles, fixtureSnapshot } from "../../helpers/fixtures.js";
+import { snap } from "../../helpers/snapshot.js";
 
 const from = { source: "path:./catalogs/basic", commit: null };
 
@@ -98,6 +99,47 @@ describe("loadCatalog", () => {
     const error = await loadCatalog(broken, from).catch((e: unknown) => e);
     expect(error).toBe(failure);
     expect(error).not.toBeInstanceOf(SpecboundError);
+  });
+
+  it("loads a shipped capability schema", async () => {
+    const catalog = await loadCatalog(fixtureSnapshot("catalogs/imported"), from);
+    const validate = catalog.capabilitySchemas["acme.lint/v1"];
+    expect(Object.keys(catalog.capabilitySchemas)).toEqual(["acme.lint/v1"]);
+    expect(validate?.({ clean: true })).toEqual([]);
+    expect(validate?.({ clean: "yes" })).not.toEqual([]);
+  });
+
+  it("has no capability schemas without schema files", async () => {
+    const catalog = await loadCatalog(fixtureSnapshot("catalogs/basic"), from);
+    expect(catalog.capabilitySchemas).toEqual({});
+  });
+
+  it.each([
+    ["a schema for a built-in capability", "catalogs/basic", "openapi.operation/v1", "{}"],
+    ["a schema that is not an object", "catalogs/imported", "acme.lint/v1", "[1]"],
+    ["a schema that is not valid JSON", "catalogs/imported", "acme.lint/v1", "{"],
+    [
+      "a pattern that is not RE2",
+      "catalogs/imported",
+      "acme.lint/v1",
+      '{"type": "string", "pattern": "(?<=a)b"}',
+    ],
+    ["a schema that does not compile", "catalogs/imported", "acme.lint/v1", '{"type": 12}'],
+    [
+      "a remote $ref",
+      "catalogs/imported",
+      "acme.lint/v1",
+      '{"$ref": "https://example.com/lint.schema.json"}',
+    ],
+  ])("rejects %s", async (_name, dir, capability, text) => {
+    const path = `capabilities/${capability}.schema.json`;
+    const snapshot = snap({ ...fixtureFiles(dir), [path]: text });
+    await expect(loadCatalog(snapshot, from)).rejects.toMatchObject({
+      kind: "config",
+      message: expect.stringMatching(
+        new RegExp(`^invalid catalog path:\\./catalogs/basic: ${path.replaceAll(".", "\\.")}: \\S`),
+      ),
+    });
   });
 
   it("keeps unknown operators so they can evaluate to undetermined", async () => {

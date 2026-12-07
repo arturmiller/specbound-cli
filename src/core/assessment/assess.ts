@@ -1,9 +1,11 @@
 import type { CatalogRevision } from "../catalogs/model.js";
 import type { Notice } from "../notices.js";
+import { attachImports } from "../observations/attach.js";
+import type { ObservationImport } from "../observations/import.js";
 import type { RevisionSnapshot } from "../revision/snapshot.js";
-import { discoverSpecs, type SpecProblem } from "../specs/discover.js";
+import { discoverSpecs, type SpecFile, type SpecProblem } from "../specs/discover.js";
 import { RefResolver } from "../specs/refs.js";
-import { buildSubjects, type SubjectKind } from "../specs/subjects.js";
+import { buildSubjects, type Subject, type SubjectKind } from "../specs/subjects.js";
 import { applyDeviations, type Deviation, parseDeviations } from "./deviations.js";
 import { type Evaluation, evaluateControl } from "./evaluate.js";
 import { deriveFindings, type Finding } from "./findings.js";
@@ -36,6 +38,17 @@ export interface Assessment {
   /** Every subject built, in build order. */
   subjects: SubjectRef[];
   notices: Notice[];
+  /** The capabilities attached from import files at least once, sorted. */
+  importedCapabilities: string[];
+}
+
+export interface CollectedSubjects {
+  specs: SpecFile[];
+  /** Every subject of every spec, in build order, with imported observations attached. */
+  subjects: Subject[];
+  unassessable: SpecProblem[];
+  notices: Notice[];
+  importedCapabilities: string[];
 }
 
 /** Plain code-unit order, independent of the locale. */
@@ -53,36 +66,88 @@ function compareFindings(a: Finding, b: Finding): number {
   );
 }
 
+type CollectInput = {
+  snapshot: RevisionSnapshot;
+  specs: string[] | null;
+  imports: ObservationImport[];
+  catalogs: CatalogRevision[];
+};
+
+/** `collectSubjects`, plus the configured specs that do not exist. */
+async function collect(input: CollectInput): Promise<CollectedSubjects & { missing: string[] }> {
+  const discovery = await discoverSpecs(input.snapshot, input.specs);
+  const resolver = new RefResolver(input.snapshot);
+  const subjects: Subject[] = [];
+  const unassessable: SpecProblem[] = [...discovery.unassessable];
+  const notices: Notice[] = [...discovery.notices];
+  for (const spec of discovery.specs) {
+    const built = await buildSubjects(spec, resolver);
+    subjects.push(...built.subjects);
+    unassessable.push(...built.unassessable);
+    notices.push(...built.notices);
+  }
+  const attached = attachImports(subjects, input.imports, input.catalogs);
+  notices.push(...attached.notices);
+  return {
+    specs: discovery.specs,
+    subjects,
+    unassessable,
+    notices,
+    importedCapabilities: attached.importedCapabilities,
+    missing: discovery.missing,
+  };
+}
+
 /**
- * Assess a revision against catalog revisions: discover its specs, build their subjects, evaluate
- * every control that applies to each subject, derive findings and apply deviations.
+ * Discover a revision's specs, build the subjects of every spec, then attach imported
+ * observations to them, so that imports can address subjects across all specs.
+ */
+export async function collectSubjects(input: CollectInput): Promise<CollectedSubjects> {
+  const { missing: _missing, ...collected } = await collect(input);
+  return collected;
+}
+
+/**
+ * Assess a revision against catalog revisions: collect its subjects with imported observations,
+ * evaluate every control that applies to each subject, derive findings and apply deviations.
  */
 export async function assess(input: {
   snapshot: RevisionSnapshot;
   catalogs: CatalogRevision[];
   specs: string[] | null;
+  imports?: ObservationImport[];
 }): Promise<Assessment> {
   const { snapshot, catalogs } = input;
-  const discovery = await discoverSpecs(snapshot, input.specs);
-  const resolver = new RefResolver(snapshot);
+  const collected = await collect({
+    snapshot,
+    specs: input.specs,
+    imports: input.imports ?? [],
+    catalogs,
+  });
   const controls = catalogs.flatMap((catalog) =>
     catalog.controls.map((control) => ({ catalogId: catalog.id, controlId: control.id })),
   );
+  const bySpec = new Map<string, Subject[]>();
+  for (const subject of collected.subjects) {
+    const list = bySpec.get(subject.spec);
+    if (list === undefined) {
+      bySpec.set(subject.spec, [subject]);
+    } else {
+      list.push(subject);
+    }
+  }
   const specs: SpecSummary[] = [];
-  const unassessable: SpecProblem[] = [...discovery.unassessable];
   const evaluations: Evaluation[] = [];
   const findings: Finding[] = [];
   const subjects: SubjectRef[] = [];
-  const notices: Notice[] = [...discovery.notices];
+  const notices: Notice[] = [...collected.notices];
 
-  for (const spec of discovery.specs) {
-    const built = await buildSubjects(spec, resolver);
+  for (const spec of collected.specs) {
+    const specSubjects = bySpec.get(spec.path) ?? [];
     const lineOf = (pointer: string): number => spec.doc.lineOf(pointer);
-    unassessable.push(...built.unassessable);
-    notices.push(...built.notices);
     const specFindings: Finding[] = [];
     const deviations: Deviation[] = [];
-    for (const subject of built.subjects) {
+    for (const subject of specSubjects) {
       subjects.push({
         kind: subject.kind,
         spec: subject.spec,
@@ -110,8 +175,8 @@ export async function assess(input: {
       path: spec.path,
       format: spec.format,
       version: spec.version,
-      operations: built.subjects.filter((subject) => subject.kind === "api.operation").length,
-      schemas: built.subjects.filter((subject) => subject.kind === "api.schema").length,
+      operations: specSubjects.filter((subject) => subject.kind === "api.operation").length,
+      schemas: specSubjects.filter((subject) => subject.kind === "api.schema").length,
     });
   }
 
@@ -120,11 +185,12 @@ export async function assess(input: {
     revision: snapshot.id,
     catalogs,
     specs,
-    unassessable,
-    missingSpecs: discovery.missing,
+    unassessable: collected.unassessable,
+    missingSpecs: collected.missing,
     evaluations,
     findings,
     subjects,
     notices,
+    importedCapabilities: collected.importedCapabilities,
   };
 }

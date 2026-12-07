@@ -1,6 +1,11 @@
 export type { Failure, Reason } from "./assertions/engine.js";
-export type { Assessment, SpecSummary, SubjectRef } from "./assessment/assess.js";
-export { assess } from "./assessment/assess.js";
+export type {
+  Assessment,
+  CollectedSubjects,
+  SpecSummary,
+  SubjectRef,
+} from "./assessment/assess.js";
+export { assess, collectSubjects } from "./assessment/assess.js";
 export type { Deviation } from "./assessment/deviations.js";
 export type { Determination, Evaluation } from "./assessment/evaluate.js";
 export type { AppliedDeviation, Finding } from "./assessment/findings.js";
@@ -21,7 +26,7 @@ export { SpecboundError } from "./errors.js";
 export type { GateDecision, GateMode } from "./gate.js";
 export { decideGate } from "./gate.js";
 export type { Notice } from "./notices.js";
-export type { Origin } from "./observations/capabilities.js";
+export type { CapabilityValidator, Origin } from "./observations/capabilities.js";
 export { isBuiltinCapability } from "./observations/capabilities.js";
 export type { ImportedObservation, ObservationImport } from "./observations/import.js";
 export { parseObservationImport } from "./observations/import.js";

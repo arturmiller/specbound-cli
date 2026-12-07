@@ -6,6 +6,7 @@ import type { Classification, Comparison } from "../comparison/compare.js";
 import type { UndeterminedPolicy } from "../config/config.js";
 import type { GateDecision, GateMode } from "../gate.js";
 import type { Notice } from "../notices.js";
+import type { Origin } from "../observations/capabilities.js";
 import { WORKING_TREE } from "../revision/snapshot.js";
 import type { SpecProblem } from "../specs/discover.js";
 import type { SubjectKind } from "../specs/subjects.js";
@@ -45,7 +46,8 @@ export interface ReportFinding {
   explanation: string;
   location: { path: string; line: number };
   deviation: { justification: string; path: string; line: number } | null;
-  origin: { kind: "built-in" };
+  /** Where the subject's observation for the control's capability came from; `null` without one. */
+  origin: Origin | null;
 }
 
 export interface ReportProblem {
@@ -83,6 +85,15 @@ export interface Report {
   notices: Notice[];
 }
 
+function copyOrigin(origin: Origin | null): Origin | null {
+  if (origin === null) {
+    return null;
+  }
+  return origin.kind === "built-in"
+    ? { kind: "built-in" }
+    : { kind: "import", name: origin.name, version: origin.version };
+}
+
 function reportFinding(
   finding: Finding,
   classification: Classification | null,
@@ -114,7 +125,7 @@ function reportFinding(
       deviation === null
         ? null
         : { justification: deviation.justification, path: deviation.path, line: deviation.line },
-    origin: { kind: "built-in" },
+    origin: copyOrigin(finding.origin),
   };
 }
 

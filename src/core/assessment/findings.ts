@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Control, Severity } from "../catalogs/model.js";
+import type { Origin } from "../observations/capabilities.js";
 import type { SubjectKind } from "../specs/subjects.js";
 import type { Evaluation } from "./evaluate.js";
 
@@ -46,6 +47,10 @@ export interface Finding {
   explanation: string;
   location: { path: string; line: number };
   deviation: AppliedDeviation | null;
+  /** The control's capability. */
+  capability: string;
+  /** Where the subject's observation for the capability came from; `null` without one. */
+  origin: Origin | null;
 }
 
 interface Group {
@@ -82,6 +87,9 @@ export function deriveFindings(
     return [];
   }
   const { subject } = evaluation;
+  const origin = Object.hasOwn(subject.origins, control.capability)
+    ? (subject.origins[control.capability] as Origin)
+    : null;
   const groups: Group[] =
     reason === "fail"
       ? groupFailures(evaluation)
@@ -114,5 +122,7 @@ export function deriveFindings(
       line: group.pointer === null ? subject.line : lineOf(group.pointer),
     },
     deviation: null,
+    capability: control.capability,
+    origin,
   }));
 }
