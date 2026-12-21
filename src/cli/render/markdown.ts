@@ -1,4 +1,10 @@
-import type { Notice, Report, ReportFinding, ReportProblem } from "../../core/index.js";
+import {
+  type Notice,
+  notComparedReason,
+  type Report,
+  type ReportFinding,
+  type ReportProblem,
+} from "../../core/index.js";
 import { CONFIG_FILE, TOOL_NAME } from "../../names.js";
 import { originText } from "./text.js";
 
@@ -83,6 +89,20 @@ function section(title: string, items: string[]): string[] {
   return items.length === 0 ? [] : [`### ${title} (${items.length})`, items.join("\n")];
 }
 
+/** One "Not compared" section per reason, each opening with that reason. */
+function notComparedSections(findings: ReportFinding[]): string[] {
+  return (["base-unassessable", "no-base-observations"] as const).flatMap((reason) => {
+    const group = findings.filter((finding) => notComparedReason(finding) === reason);
+    const why =
+      reason === "no-base-observations"
+        ? "No base observations for the imported capability; see --base-observations."
+        : "The base could not be assessed.";
+    return group.length === 0
+      ? []
+      : [`### Not compared (${group.length})`, why, group.map(item).join("\n")];
+  });
+}
+
 function catalogsLine(report: Report): string[] {
   if (report.catalogs.length === 0) return [];
   const catalogs = report.catalogs.map(
@@ -103,7 +123,7 @@ function comparisonSections(report: Report): { heading: string; blocks: string[]
     ...section("New undetermined", of("new-undetermined").map(item)),
     ...section("Unassessable", report.unassessable.map(problemItem)),
     ...section("Previously undetermined, now a violation", of("previously-undetermined").map(item)),
-    ...section("Not compared", of("not-compared").map(item)),
+    ...notComparedSections(of("not-compared")),
     ...section("Fixed", of("fixed").map(fixedItem)),
     ...section("Accepted", of("accepted").map(acceptedItem)),
     ...section(

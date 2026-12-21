@@ -244,7 +244,26 @@ describe("renderMarkdown", () => {
     const notComparedAt = out.indexOf("### Not compared (1)");
     expect(previouslyAt).toBeGreaterThan(-1);
     expect(notComparedAt).toBeGreaterThan(previouslyAt);
+    expect(out.slice(notComparedAt)).toContain("The base could not be assessed.");
     expect(out.slice(notComparedAt)).toContain("**OP\\-001**");
+  });
+
+  it("explains not compared findings on a capability the base had no observations for", () => {
+    const imported = {
+      capability: "acme.lint/v1",
+      origin: { kind: "import" as const, name: "acme-lint", version: "1.0.0" },
+    };
+    const base = assessment(BASE_SHA, {});
+    const head = assessment("working-tree", {
+      findings: [finding("LINT-001", imported)],
+      importedCapabilities: ["acme.lint/v1"],
+    });
+    const out = renderMarkdown(buildReport(run(head, base)));
+    expect(out).toContain("### Not compared (1)");
+    expect(out).toContain(
+      "No base observations for the imported capability; see --base-observations.",
+    );
+    expect(out).not.toContain("could not be assessed");
   });
 
   it("shows the origin of accepted and fixed imported findings", () => {

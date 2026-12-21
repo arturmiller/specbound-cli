@@ -59,7 +59,7 @@ export { isBuiltinCapability } from "./observations/capabilities.js";
 export type { ImportedObservation, ObservationImport } from "./observations/import.js";
 export { parseObservationImport } from "./observations/import.js";
 export type { Report, ReportFinding, ReportProblem, RunInput } from "./report/report.js";
-export { buildReport, REPORT_SCHEMA_VERSION } from "./report/report.js";
+export { buildReport, notComparedReason, REPORT_SCHEMA_VERSION } from "./report/report.js";
 export { DIRECTORY, readDirectory } from "./revision/directory.js";
 export {
   GitError,

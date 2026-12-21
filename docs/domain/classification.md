@@ -85,3 +85,9 @@ flowchart TD
   are absent at the head are left out of the classification (neither `fixed`
   nor `removed`). A capability with base observations is compared by the
   rules above. Not-compared findings block only with `--gate all`.
+- **Reason per finding:** the text and Markdown reports say why a finding was
+  not compared. A finding on an imported capability reports "no base
+  observations for the imported capability" and points at
+  `--base-observations`; a finding inside a base unassessable area reports
+  "the base could not be assessed". A not-compared finding carrying an imported
+  observation origin counts as the first kind.

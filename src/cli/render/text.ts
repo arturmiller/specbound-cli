@@ -1,9 +1,10 @@
-import type {
-  Notice,
-  Report,
-  ReportFinding,
-  ReportProblem,
-  SpecSummary,
+import {
+  type Notice,
+  notComparedReason,
+  type Report,
+  type ReportFinding,
+  type ReportProblem,
+  type SpecSummary,
 } from "../../core/index.js";
 import { CONFIG_FILE, TOOL_NAME } from "../../names.js";
 import { type Colors, colors } from "../color.js";
@@ -304,10 +305,16 @@ function comparisonBody(report: Report, c: Colors, options: BodyOptions): string
     for (const finding of previously) paragraphs.push(findingBlock(finding, c, options.quiet));
   }
   if (notCompared.length > 0) {
-    paragraphs.push([
-      c.yellow(`! ${notCompared.length} not compared (the base could not be assessed)`),
-    ]);
-    for (const finding of notCompared) paragraphs.push(findingBlock(finding, c, options.quiet));
+    for (const reason of ["base-unassessable", "no-base-observations"] as const) {
+      const group = notCompared.filter((finding) => notComparedReason(finding) === reason);
+      if (group.length === 0) continue;
+      const why =
+        reason === "no-base-observations"
+          ? "no base observations for the imported capability; see --base-observations"
+          : "the base could not be assessed";
+      paragraphs.push([c.yellow(`! ${group.length} not compared (${why})`)]);
+      for (const finding of group) paragraphs.push(findingBlock(finding, c, options.quiet));
+    }
   }
   if (report.removals.length > 0) paragraphs.push(["removed", ...report.removals.map(removalLine)]);
   if (fixed.length > 0) {

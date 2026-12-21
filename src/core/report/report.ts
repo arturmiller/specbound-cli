@@ -57,6 +57,17 @@ export interface ReportProblem {
   blocking: boolean;
 }
 
+/**
+ * Why a `not-compared` finding was not compared. A finding with an imported origin belongs to a
+ * capability whose observations the base lacked; any other has a base that could not assess its
+ * part of the spec.
+ */
+export function notComparedReason(
+  finding: ReportFinding,
+): "no-base-observations" | "base-unassessable" {
+  return finding.origin?.kind === "import" ? "no-base-observations" : "base-unassessable";
+}
+
 /** The versioned record of a run (`report.json`), the input of every renderer. */
 export interface Report {
   schemaVersion: typeof REPORT_SCHEMA_VERSION;
