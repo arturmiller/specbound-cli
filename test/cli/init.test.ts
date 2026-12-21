@@ -117,6 +117,17 @@ describe("init", () => {
     expect(await written(repo)).toBe(`version: 1\nprofile:\n  - catalog: ${LOCAL}\n`);
   });
 
+  it("does not list the capability schemas of a path: catalog as specs", async () => {
+    const repo = await repoWith({
+      [SPEC]: basicSpec(),
+      ...catalogFiles("imported"),
+    });
+    const io = await ioIn(repo);
+    expect(await main(["init", "--catalog", "path:./catalogs/imported"], io)).toBe(0);
+    expect(io.out()).toContain("found   api/openapi.yaml (OpenAPI 3.1.0)\n");
+    expect(io.out()).not.toContain("catalogs/imported");
+  });
+
   it("names JSON Schema specs", async () => {
     const repo = await repoWith({
       "schemas/user.schema.json": '{"$schema": "https://json-schema.org/draft/2020-12/schema"}',

@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { parseDocument } from "yaml";
 import {
+  type CatalogSource,
   CatalogStore,
   defaultCacheDir,
   discoverSpecs,
@@ -94,6 +95,7 @@ function describeSpec(spec: SpecFile): string {
  */
 async function findSpecs(
   paths: string[],
+  sources: CatalogSource[],
   snapshot: RevisionSnapshot,
   io: CliIO,
 ): Promise<string[] | null> {
@@ -103,7 +105,11 @@ async function findSpecs(
       throw new SpecboundError("usage", `--spec ${path} is not a safe repository-relative path`);
     }
   }
-  const discovery = await discoverSpecs(snapshot, configured);
+  const discovery = await discoverSpecs(
+    snapshot,
+    configured,
+    sources.flatMap((source) => (source.kind === "path" ? [source.path] : [])),
+  );
   const missing = discovery.missing[0];
   if (missing !== undefined) {
     throw new SpecboundError("config", `spec ${missing} does not exist`);
@@ -144,7 +150,7 @@ export async function runInit(options: InitOptions, io: CliIO): Promise<number> 
   }
 
   const snapshot = await readWorkingTree(repoDir);
-  const specs = await findSpecs(options.spec, snapshot, io);
+  const specs = await findSpecs(options.spec, sources, snapshot, io);
 
   const store = new CatalogStore({
     cacheDir: defaultCacheDir(io.env, process.platform, homedir()),

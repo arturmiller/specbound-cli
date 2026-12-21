@@ -935,6 +935,14 @@ describe("observation import", () => {
     expect(lastLine(io.out())).toBe("blocked: 1 violation");
   });
 
+  it("does not treat the capability schemas of a path: catalog as specs", async () => {
+    const io = memoryIO({ cwd: imported().dir, env: await testEnv() });
+    const argv = ["check", ...CATALOG, "--json", "-"];
+    expect(await main(argv, io)).toBe(0);
+    const report = JSON.parse(io.out());
+    expect(report.specs.map((spec: { path: string }) => spec.path)).toEqual(["api/openapi.yaml"]);
+  });
+
   it("without base observations an imported violation is not compared and does not block", async () => {
     const io = memoryIO({ cwd: imported().dir, env: await testEnv() });
     const argv = ["check", "--base-commit", "HEAD", ...CATALOG, "--json", "-"];

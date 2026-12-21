@@ -69,15 +69,22 @@ function inspect(path: string, doc: LoadedDocument): Inspected {
   return { kind: "spec", spec: { path, doc, format: "openapi", version } };
 }
 
+/**
+ * Find the specs of a revision: the `configured` paths, or by name everything outside the
+ * `excluded` directories (adopted catalogs, whose own schemas and tests are not the repo's specs).
+ */
 export async function discoverSpecs(
   snapshot: RevisionSnapshot,
   configured: string[] | null,
+  excluded: string[] = [],
 ): Promise<Discovery> {
   const result: Discovery = { specs: [], unassessable: [], missing: [], notices: [] };
   const listed = new Set(snapshot.paths());
   const paths =
     configured === null
-      ? [...listed].filter(isCandidate)
+      ? [...listed].filter(
+          (path) => isCandidate(path) && !excluded.some((dir) => path.startsWith(`${dir}/`)),
+        )
       : [...new Set(configured)].filter((path) => {
           if (listed.has(path)) {
             return true;

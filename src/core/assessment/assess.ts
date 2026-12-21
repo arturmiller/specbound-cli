@@ -75,9 +75,20 @@ type CollectInput = {
   catalogs: CatalogRevision[];
 };
 
+/** The repository directory of an in-repo `path:` catalog source, or null for any other. */
+function catalogDirectory(source: string): string | null {
+  if (!source.startsWith("path:")) return null;
+  const dir = source.slice("path:".length).replace(/^\.\//, "").replace(/\/+$/, "");
+  return dir === "" || dir === "." ? null : dir;
+}
+
 /** `collectSubjects`, plus the configured specs that do not exist. */
 async function collect(input: CollectInput): Promise<CollectedSubjects & { missing: string[] }> {
-  const discovery = await discoverSpecs(input.snapshot, input.specs);
+  const discovery = await discoverSpecs(
+    input.snapshot,
+    input.specs,
+    input.catalogs.flatMap((catalog) => catalogDirectory(catalog.source) ?? []),
+  );
   const resolver = new RefResolver(input.snapshot);
   const subjects: Subject[] = [];
   const unassessable: SpecProblem[] = [...discovery.unassessable];
