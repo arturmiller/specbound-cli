@@ -52,13 +52,15 @@ export class CatalogStore {
   private readonly cacheDir: string;
   private readonly offline: boolean;
   private readonly repoDir: string;
-  private readonly repoSnapshot: RevisionSnapshot;
+  /** The revision `path:` sources are read from; null outside a repository. */
+  private readonly repoSnapshot: RevisionSnapshot | null;
 
   constructor(options: {
     cacheDir: string;
     offline: boolean;
+    /** Where Git runs. */
     repoDir: string;
-    repoSnapshot: RevisionSnapshot;
+    repoSnapshot: RevisionSnapshot | null;
   }) {
     this.cacheDir = options.cacheDir;
     this.offline = options.offline;
@@ -68,6 +70,9 @@ export class CatalogStore {
 
   async fetch(source: CatalogSource): Promise<FetchedCatalog> {
     if (source.kind === "path") {
+      if (this.repoSnapshot === null) {
+        throw new SpecboundError("usage", "path: catalogs need a repository");
+      }
       return {
         source,
         commit: null,
@@ -75,13 +80,21 @@ export class CatalogStore {
         snapshot: narrowSnapshot(this.repoSnapshot, source.path),
       };
     }
-    if (isFullSha(source.ref)) {
-      const snapshot = await this.ensureCached(source, source.ref);
-      return { source, commit: source.ref, resolvedFrom: null, snapshot };
-    }
-    const { commit, kind } = await this.resolveRef(source);
+    const { commit, resolvedFrom } = await this.resolve(source);
     const snapshot = await this.ensureCached(source, commit);
-    return { source, commit, resolvedFrom: { ref: source.ref, kind }, snapshot };
+    return { source, commit, resolvedFrom, snapshot };
+  }
+
+  /**
+   * The commit `source` names: a full SHA as it is, a tag or branch as the remote resolves it now.
+   * Nothing is downloaded.
+   */
+  async resolve(
+    source: CatalogSource & { kind: "git" },
+  ): Promise<{ commit: string; resolvedFrom: ResolvedRef | null }> {
+    if (isFullSha(source.ref)) return { commit: source.ref, resolvedFrom: null };
+    const { commit, kind } = await this.resolveRef(source);
+    return { commit, resolvedFrom: { ref: source.ref, kind } };
   }
 
   private async resolveRef(

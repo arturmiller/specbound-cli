@@ -47,6 +47,8 @@ function finding(
     explanation: "x",
     location: { path: spec, line: 1 },
     deviation: null,
+    capability: "openapi.operation/v1",
+    origin: { kind: "built-in" },
   };
 }
 

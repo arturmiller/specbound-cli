@@ -27,6 +27,27 @@ describe("discoverSpecs", () => {
     );
   });
 
+  it("skips excluded directories unless specs are configured", async () => {
+    const files = {
+      "api/openapi.yaml": "openapi: 3.1.0",
+      "catalogs/acme/capabilities/acme.lint/v1.schema.json":
+        '{"$schema":"https://json-schema.org/draft/2020-12/schema"}',
+      "catalogs/acme/tests/x.openapi.yaml": "openapi: 3.1.0",
+      "catalogs/acme2/y.schema.json": '{"$schema":"https://json-schema.org/draft/2020-12/schema"}',
+    };
+    const found = await discoverSpecs(snap(files), null, ["catalogs/acme"]);
+    expect(found.specs.map((s) => s.path)).toEqual([
+      "api/openapi.yaml",
+      "catalogs/acme2/y.schema.json",
+    ]);
+    const configured = await discoverSpecs(
+      snap(files),
+      ["catalogs/acme/tests/x.openapi.yaml"],
+      ["catalogs/acme"],
+    );
+    expect(configured.specs.map((s) => s.path)).toEqual(["catalogs/acme/tests/x.openapi.yaml"]);
+  });
+
   it("an unquoted swagger: 2.0 is Swagger 2.0 too", async () => {
     const d = await discoverSpecs(snap({ "swagger.yaml": "swagger: 2.0\n" }), null);
     expect(d.unassessable).toEqual([]);

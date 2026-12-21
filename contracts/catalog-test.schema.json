@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:specbound:contracts:v1alpha2:catalog-test",
+  "title": "Catalog test file v1alpha2",
+  "type": "object",
+  "properties": {
+    "spec": { "type": "string", "minLength": 1 },
+    "observations": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "expect": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": { "enum": ["satisfied", "fail", "undetermined", "not-applicable"] }
+      }
+    }
+  },
+  "required": ["spec"],
+  "additionalProperties": false
+}

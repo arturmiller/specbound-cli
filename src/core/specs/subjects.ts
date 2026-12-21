@@ -2,6 +2,7 @@ import { EXTENSION_KEY } from "../../names.js";
 import { type JsonValue, joinPointer } from "../json.js";
 import { isUnresolvedMarker, markerExplanation } from "../markers.js";
 import type { Notice } from "../notices.js";
+import type { Origin } from "../observations/capabilities.js";
 import type { SpecFile, SpecProblem } from "./discover.js";
 import { buildDocumentObservation } from "./observations/document.js";
 import { buildOperationObservation } from "./observations/operation.js";
@@ -24,6 +25,9 @@ export const BUILTIN_CAPABILITIES = {
   schema: "openapi.schema/v1",
 } as const;
 
+/** Shared by every built-in observation, so it is frozen. */
+const BUILT_IN: Origin = Object.freeze({ kind: "built-in" });
+
 export interface Subject {
   kind: SubjectKind;
   spec: string;
@@ -31,8 +35,10 @@ export interface Subject {
   selector: string;
   labels: Record<string, string>;
   line: number;
-  /** Capability id → the built-in observation for it. */
+  /** Capability id → the observation for it: the built-in one, then any imported ones. */
   observations: Record<string, JsonValue>;
+  /** Capability id → where its observation came from; the same keys as `observations`. */
+  origins: Record<string, Origin>;
   /** The object's `x-specbound` value (the document root's for `api.document`). */
   extension: JsonValue | undefined;
 }
@@ -94,6 +100,7 @@ function documentSubject(context: Context, securitySchemes: JsonValue | undefine
     observations: {
       [BUILTIN_CAPABILITIES.document]: buildDocumentObservation(root, securitySchemes),
     },
+    origins: { [BUILTIN_CAPABILITIES.document]: BUILT_IN },
     extension: root[EXTENSION_KEY],
   };
 }
@@ -114,6 +121,7 @@ function schemaSubject(
     labels: { spec: spec.path, name },
     line: spec.doc.lineOf(location.pointer),
     observations: { [BUILTIN_CAPABILITIES.schema]: buildSchemaObservation(name, value, location) },
+    origins: { [BUILTIN_CAPABILITIES.schema]: BUILT_IN },
     extension: extensionOf(value),
   };
 }
@@ -221,6 +229,7 @@ async function addOperations(context: Context): Promise<void> {
             globalSecurityLocation: rootLocation.child("security"),
           }),
         },
+        origins: { [BUILTIN_CAPABILITIES.operation]: BUILT_IN },
         extension: operation[EXTENSION_KEY],
       });
     }

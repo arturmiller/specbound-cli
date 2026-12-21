@@ -55,3 +55,11 @@ export function parseCatalogSource(
   }
   throw invalid(text);
 }
+
+/**
+ * The source pinned to `commit`: its display with the ref (everything after the last `@`)
+ * replaced, so it carries no credentials.
+ */
+export function pinnedSource(source: CatalogSource & { kind: "git" }, commit: string): string {
+  return `${source.display.slice(0, source.display.lastIndexOf("@"))}@${commit}`;
+}

@@ -2,10 +2,15 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadCatalog } from "../../../src/core/catalogs/load.js";
-import { CONTRACTS_DIR, validateContract } from "../../../src/core/contracts/validate.js";
+import {
+  CONTRACTS_DIR,
+  validateContract,
+  validateContractAt,
+} from "../../../src/core/contracts/validate.js";
 import { SpecboundError } from "../../../src/core/errors.js";
 import { CATALOG_API_VERSION, TOOL_NAME } from "../../../src/names.js";
-import { editedFixture, fixtureSnapshot } from "../../helpers/fixtures.js";
+import { editedFixture, fixtureFiles, fixtureSnapshot } from "../../helpers/fixtures.js";
+import { snap } from "../../helpers/snapshot.js";
 
 const from = { source: "path:./catalogs/basic", commit: null };
 
@@ -100,14 +105,78 @@ describe("loadCatalog", () => {
     expect(error).not.toBeInstanceOf(SpecboundError);
   });
 
-  it("keeps unknown operators so they can evaluate to undetermined", async () => {
+  it("loads a shipped capability schema", async () => {
+    const catalog = await loadCatalog(fixtureSnapshot("catalogs/imported"), from);
+    const validate = catalog.capabilitySchemas["acme.lint/v1"];
+    expect(Object.keys(catalog.capabilitySchemas)).toEqual(["acme.lint/v1"]);
+    expect(validate?.({ clean: true })).toEqual([]);
+    expect(validate?.({ clean: "yes" })).not.toEqual([]);
+  });
+
+  it("has no capability schemas without schema files", async () => {
+    const catalog = await loadCatalog(fixtureSnapshot("catalogs/basic"), from);
+    expect(catalog.capabilitySchemas).toEqual({});
+  });
+
+  it.each([
+    ["a schema for a built-in capability", "catalogs/basic", "openapi.operation/v1", "{}"],
+    ["a schema that is not an object", "catalogs/imported", "acme.lint/v1", "[1]"],
+    ["a schema that is not valid JSON", "catalogs/imported", "acme.lint/v1", "{"],
+    [
+      "a pattern that is not RE2",
+      "catalogs/imported",
+      "acme.lint/v1",
+      '{"type": "string", "pattern": "(?<=a)b"}',
+    ],
+    ["a schema that does not compile", "catalogs/imported", "acme.lint/v1", '{"type": 12}'],
+    [
+      "a remote $ref",
+      "catalogs/imported",
+      "acme.lint/v1",
+      '{"$ref": "https://example.com/lint.schema.json"}',
+    ],
+  ])("rejects %s", async (_name, dir, capability, text) => {
+    const path = `capabilities/${capability}.schema.json`;
+    const snapshot = snap({ ...fixtureFiles(dir), [path]: text });
+    await expect(loadCatalog(snapshot, from)).rejects.toMatchObject({
+      kind: "config",
+      message: expect.stringMatching(
+        new RegExp(`^invalid catalog path:\\./catalogs/basic: ${path.replaceAll(".", "\\.")}: \\S`),
+      ),
+    });
+  });
+
+  it("check rejects a catalog with an invalid assertion", async () => {
     const edits = {
-      "controls/OP-001.yaml": (s: string) => s.replace("operator: exists", "operator: futureOp"),
+      "controls/OP-001.yaml": (s: string) => s.replace("operator: exists", "operator: nope"),
     };
-    const catalog = await loadCatalog(editedFixture("catalogs/basic", edits), from);
-    expect(catalog.controls[1]?.assertions).toEqual([
-      { operator: "futureOp", path: "operationId" },
-    ]);
+    await expect(
+      loadCatalog(editedFixture("catalogs/basic", edits), { source: "path:./x", commit: null }),
+    ).rejects.toMatchObject({
+      kind: "config",
+      message: "invalid catalog path:./x: controls/OP-001.yaml:8: operator nope is not supported",
+    });
+  });
+
+  it("names the first problem and counts the others", async () => {
+    const edits = {
+      "controls/OP-001.yaml": (s: string) => s.replace("operator: exists", "operator: nope"),
+      "controls/OP-002.yaml": (s: string) => s.replace("kind: api.operation", "kind: api.webhook"),
+      "controls/SEC-001.yaml": (s: string) => s.replace("operator: notEmpty", "operator: nope"),
+    };
+    await expect(loadCatalog(editedFixture("catalogs/basic", edits), from)).rejects.toMatchObject({
+      message:
+        "invalid catalog path:./catalogs/basic: controls/OP-001.yaml:8: operator nope is not supported (and 2 more)",
+    });
+  });
+
+  it("ignores problems of test files", async () => {
+    const snapshot = snap({
+      ...fixtureFiles("catalogs/basic"),
+      "tests/t.yaml": "spec: tests/missing.yaml\nexpect:\n  NOPE-1: {}\n",
+    });
+    const catalog = await loadCatalog(snapshot, from);
+    expect(catalog.controls).toHaveLength(4);
   });
 });
 
@@ -127,11 +196,22 @@ describe("validateContract", () => {
     expect(errors).toContain("/ must have required property 'title'");
   });
 
+  it("reports pointers and messages apart", () => {
+    expect(validateContractAt("control", { id: "A" })).toContainEqual({
+      pointer: "",
+      message: "must have required property 'title'",
+    });
+    expect(validateContractAt("catalog-test", { spec: 1 })).toEqual([
+      { pointer: "/spec", message: "must be string" },
+    ]);
+    expect(validateContractAt("catalog-test", { spec: "tests/a.yaml" })).toEqual([]);
+  });
+
   it("the shipped schema files agree with src/names.ts", () => {
     const schema = (name: string) =>
       JSON.parse(readFileSync(join(CONTRACTS_DIR, `${name}.schema.json`), "utf8"));
     expect(schema("catalog").properties.apiVersion).toEqual({ const: CATALOG_API_VERSION });
-    for (const name of ["catalog", "control", "config"]) {
+    for (const name of ["catalog", "control", "config", "catalog-test"]) {
       expect(schema(name).$id).toMatch(new RegExp(`^urn:${TOOL_NAME}:contracts:`));
     }
   });

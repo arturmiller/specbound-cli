@@ -75,6 +75,7 @@ const CATALOG: CatalogRevision = {
   commit: "d".repeat(40),
   capabilities: [],
   controls: [],
+  capabilitySchemas: {},
 };
 
 function finding(controlId: string, overrides: Partial<Finding> = {}): Finding {
@@ -95,6 +96,8 @@ function finding(controlId: string, overrides: Partial<Finding> = {}): Finding {
     explanation: `${controlId} is violated`,
     location: { path: USERS.spec, line: USERS.line },
     deviation: null,
+    capability: "openapi.operation/v1",
+    origin: { kind: "built-in" },
     ...overrides,
   };
 }
@@ -112,6 +115,7 @@ function assessment(revision: string, parts: Partial<Assessment>): Assessment {
     findings: [],
     subjects: [USERS],
     notices: [],
+    importedCapabilities: [],
     ...parts,
   };
 }
@@ -191,6 +195,20 @@ describe("buildReport", () => {
     expect(report.unassessable).toEqual([]);
     expect(report.removals).toEqual([]);
     expect(report.notices).toEqual(head.notices);
+  });
+
+  it("carries each finding's origin", () => {
+    const origin = { kind: "import" as const, name: "acme-lint", version: null };
+    const head = assessment(HEAD_SHA, {
+      findings: [
+        finding("LINT-001", { capability: "acme.lint/v1", origin }),
+        finding("LINT-002", { capability: "acme.lint/v1", origin: null, reason: "undetermined" }),
+      ],
+    });
+    const report = buildReport(singleRun(head));
+    expect(validateContract("report", report)).toEqual([]);
+    expect(report.findings.map((f) => f.origin)).toEqual([origin, null]);
+    expect(report.findings[0]?.origin).not.toBe(origin);
   });
 
   it("a comparison report carries classifications, base and blocking flags", () => {
@@ -465,14 +483,34 @@ describe("buildReport", () => {
       ).toEqual([]);
     });
 
-    it("accepts the origins built-in and import only", () => {
+    it("accepts the origins built-in, import and null", () => {
       const [first, ...rest] = report.findings;
-      const withOrigin = (kind: string) => ({
+      const withOrigin = (origin: unknown) => ({
         ...report,
-        findings: [{ ...first, origin: { kind } }, ...rest],
+        findings: [{ ...first, origin }, ...rest],
       });
-      expect(validateContract("report", withOrigin("import"))).toEqual([]);
-      expect(validateContract("report", withOrigin("plugin"))).not.toEqual([]);
+      expect(validateContract("report", withOrigin({ kind: "built-in" }))).toEqual([]);
+      expect(
+        validateContract(
+          "report",
+          withOrigin({ kind: "import", name: "acme-lint", version: "1.0.0" }),
+        ),
+      ).toEqual([]);
+      expect(
+        validateContract(
+          "report",
+          withOrigin({ kind: "import", name: "acme-lint", version: null }),
+        ),
+      ).toEqual([]);
+      expect(validateContract("report", withOrigin(null))).toEqual([]);
+      expect(validateContract("report", withOrigin({ kind: "import" }))).not.toEqual([]);
+      expect(
+        validateContract("report", withOrigin({ kind: "import", name: "", version: null })),
+      ).not.toEqual([]);
+      expect(validateContract("report", withOrigin({ kind: "plugin" }))).not.toEqual([]);
+      expect(
+        validateContract("report", withOrigin({ kind: "built-in", name: "acme-lint" })),
+      ).not.toEqual([]);
     });
 
     it("accepts a report without base, configuration or remote", () => {

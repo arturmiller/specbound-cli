@@ -35,6 +35,7 @@ const CATALOG: CatalogRevision = {
   commit: null,
   capabilities: [],
   controls: [],
+  capabilitySchemas: {},
 };
 
 function finding(controlId: string, overrides: Partial<Finding> = {}): Finding {
@@ -55,6 +56,8 @@ function finding(controlId: string, overrides: Partial<Finding> = {}): Finding {
     explanation: `${controlId} is violated`,
     location: { path: USERS.spec, line: USERS.line },
     deviation: null,
+    capability: "openapi.operation/v1",
+    origin: { kind: "built-in" },
     ...overrides,
   };
 }
@@ -72,6 +75,7 @@ function assessment(revision: string, parts: Partial<Assessment>): Assessment {
     findings: [],
     subjects: [USERS],
     notices: [],
+    importedCapabilities: [],
     ...parts,
   };
 }
@@ -248,6 +252,78 @@ describe("renderText", () => {
     expect(lines.slice(notComparedAt)).toContain(`${"  OP-001  Title of OP-001".padEnd(69)}error`);
     expect(lines.slice(previouslyAt, notComparedAt).join("\n")).not.toContain("OP-001");
     expect(lines.at(-2)).toBe("ok: nothing blocks");
+  });
+
+  it("explains not compared findings on a capability the base had no observations for", () => {
+    const imported = {
+      capability: "acme.lint/v1",
+      origin: { kind: "import" as const, name: "acme-lint", version: "1.0.0" },
+    };
+    const base = assessment(BASE_SHA, {});
+    const head = assessment("working-tree", {
+      findings: [finding("LINT-001", imported)],
+      importedCapabilities: ["acme.lint/v1"],
+    });
+    const out = textOf(buildReport(run(head, base)));
+    expect(out).toContain(
+      "! 1 not compared (no base observations for the imported capability; see --base-observations)",
+    );
+    expect(out).not.toContain("the base could not be assessed");
+  });
+
+  it("shows the origin of accepted and fixed imported findings", () => {
+    const imported = {
+      capability: "acme.lint/v1",
+      origin: { kind: "import" as const, name: "acme-lint", version: "1.0.0" },
+    };
+    const base = assessment(BASE_SHA, {
+      findings: [finding("LINT-003", imported)],
+      importedCapabilities: ["acme.lint/v1"],
+    });
+    const head = assessment("working-tree", {
+      findings: [
+        finding("LINT-004", {
+          ...imported,
+          deviation: { justification: "Known lint noise", path: ".specbound.yaml", line: 4 },
+        }),
+      ],
+      importedCapabilities: ["acme.lint/v1"],
+    });
+    const lines = textOf(buildReport(run(head, base))).split("\n");
+    const fixedAt = lines.indexOf("fixed");
+    expect(fixedAt).toBeGreaterThan(-1);
+    expect(lines[fixedAt + 1]).toBe(`${"  LINT-003  Title of LINT-003".padEnd(69)}error`);
+    expect(lines[fixedAt + 3]).toBe("    observation from acme-lint 1.0.0");
+    const justifiedAt = lines.indexOf("    justification: Known lint noise");
+    expect(justifiedAt).toBeGreaterThan(fixedAt);
+    expect(lines[justifiedAt + 1]).toBe("    observation from acme-lint 1.0.0");
+  });
+
+  it("shows the origin of an imported finding", () => {
+    const head = assessment("working-tree", {
+      findings: [
+        finding("LINT-001", {
+          explanation: "clean: expected true, got false",
+          remediation: "Fix the lint errors.",
+          capability: "acme.lint/v1",
+          origin: { kind: "import", name: "acme-lint", version: "1.0.0" },
+        }),
+        finding("LINT-002", {
+          capability: "acme.lint/v1",
+          origin: { kind: "import", name: "acme\u001b[2J-lint", version: null },
+        }),
+      ],
+    });
+    const lines = textOf(buildReport(run(head, null))).split("\n");
+    const explained = lines.indexOf("    clean: expected true, got false");
+    expect(lines.slice(explained, explained + 3)).toEqual([
+      "    clean: expected true, got false",
+      "    observation from acme-lint 1.0.0",
+      "    fix: Fix the lint errors.",
+    ]);
+    const second = lines.indexOf("    LINT-002 is violated");
+    expect(lines[second + 1]).toBe("    observation from acme\\u001b[2J-lint");
+    expect(textOf(buildReport(run(headAssessment, null)))).not.toContain("observation from");
   });
 
   it("escapes control characters from the repository and the refs", () => {

@@ -1,5 +1,12 @@
-import type { Notice, Report, ReportFinding, ReportProblem } from "../../core/index.js";
+import {
+  type Notice,
+  notComparedReason,
+  type Report,
+  type ReportFinding,
+  type ReportProblem,
+} from "../../core/index.js";
 import { CONFIG_FILE, TOOL_NAME } from "../../names.js";
+import { originText } from "./text.js";
 
 const WORD_JOINER = "\u2060";
 
@@ -42,15 +49,25 @@ function head(finding: ReportFinding): string {
   return `**${e(finding.controlId)}** ${e(finding.controlTitle)}: ${selector} (${e(finding.location.path)}:${finding.location.line})`;
 }
 
+/** `text` with ` · observation from …` appended for a finding on imported observations. */
+function withOrigin(text: string, finding: ReportFinding): string {
+  const origin = originText(finding);
+  return origin === null ? text : `${text} · ${e(origin)}`;
+}
+
 function item(finding: ReportFinding): string {
-  const lines = [head(finding), e(finding.explanation)];
+  const lines = [head(finding), withOrigin(e(finding.explanation), finding)];
   if (finding.remediation !== null) lines.push(`Fix: ${e(finding.remediation)}`);
   return `- ${lines.join("<br>\n  ")}`;
 }
 
 function acceptedItem(finding: ReportFinding): string {
   const justification = finding.deviation?.justification ?? "";
-  return `- ${head(finding)}<br>\n  Justification: ${e(justification)}`;
+  return withOrigin(`- ${head(finding)}<br>\n  Justification: ${e(justification)}`, finding);
+}
+
+function fixedItem(finding: ReportFinding): string {
+  return withOrigin(`- ${head(finding)}`, finding);
 }
 
 function problemItem(problem: ReportProblem): string {
@@ -70,6 +87,20 @@ function noticeItem(notice: Notice): string {
 
 function section(title: string, items: string[]): string[] {
   return items.length === 0 ? [] : [`### ${title} (${items.length})`, items.join("\n")];
+}
+
+/** One "Not compared" section per reason, each opening with that reason. */
+function notComparedSections(findings: ReportFinding[]): string[] {
+  return (["base-unassessable", "no-base-observations"] as const).flatMap((reason) => {
+    const group = findings.filter((finding) => notComparedReason(finding) === reason);
+    const why =
+      reason === "no-base-observations"
+        ? "No base observations for the imported capability; see --base-observations."
+        : "The base could not be assessed.";
+    return group.length === 0
+      ? []
+      : [`### Not compared (${group.length})`, why, group.map(item).join("\n")];
+  });
 }
 
 function catalogsLine(report: Report): string[] {
@@ -92,13 +123,8 @@ function comparisonSections(report: Report): { heading: string; blocks: string[]
     ...section("New undetermined", of("new-undetermined").map(item)),
     ...section("Unassessable", report.unassessable.map(problemItem)),
     ...section("Previously undetermined, now a violation", of("previously-undetermined").map(item)),
-    ...section("Not compared", of("not-compared").map(item)),
-    ...section(
-      "Fixed",
-      of("fixed")
-        .map(head)
-        .map((line) => `- ${line}`),
-    ),
+    ...notComparedSections(of("not-compared")),
+    ...section("Fixed", of("fixed").map(fixedItem)),
     ...section("Accepted", of("accepted").map(acceptedItem)),
     ...section(
       "Removed",

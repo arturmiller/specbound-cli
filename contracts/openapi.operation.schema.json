@@ -1,0 +1,524 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:specbound:contracts:v1:openapi.operation",
+  "title": "openapi.operation/v1 observation",
+  "description": "The built-in observation of an `api.operation` subject: one operation, method × path, with its references resolved. Maps of the spec are lists with an identity (`$key`) and a source pointer (`$pointer`) per element; lists are empty rather than absent; other fields are absent when absent in the spec.",
+  "type": "object",
+  "properties": {
+    "method": {
+      "description": "The HTTP method in lower case, such as `get`; in OpenAPI 3.2 also `query` and the names under `additionalOperations`.",
+      "type": "string"
+    },
+    "path": {
+      "description": "The path template, such as `/users/{id}`.",
+      "type": "string"
+    },
+    "operationId": {
+      "description": "The operation's `operationId`.",
+      "type": "string"
+    },
+    "summary": {
+      "description": "The operation's summary.",
+      "type": "string"
+    },
+    "description": {
+      "description": "The operation's description.",
+      "type": "string"
+    },
+    "tags": {
+      "description": "The operation's tag names.",
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        {
+          "$ref": "#/$defs/marker"
+        }
+      ]
+    },
+    "deprecated": {
+      "description": "Whether the operation is deprecated; `false` when the spec does not say.",
+      "type": "boolean"
+    },
+    "parameters": {
+      "description": "The parameters that apply: the path item's merged with the operation's own, where the operation's own wins on equal `in` and `name`.",
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/parameter"
+              },
+              {
+                "$ref": "#/$defs/markedElement"
+              }
+            ]
+          }
+        },
+        {
+          "$ref": "#/$defs/marker"
+        }
+      ]
+    },
+    "requestBody": {
+      "description": "The request body; absent when the operation has none.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/requestBody"
+        },
+        {
+          "$ref": "#/$defs/marker"
+        }
+      ]
+    },
+    "responses": {
+      "description": "The responses, one per status code (or `default`); `x-*` keys are not responses.",
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/response"
+              },
+              {
+                "$ref": "#/$defs/markedElement"
+              }
+            ]
+          }
+        },
+        {
+          "$ref": "#/$defs/marker"
+        }
+      ]
+    },
+    "effectiveSecurity": {
+      "description": "The security requirements that apply: the operation's own, else the document's global ones. Alternatives, any one of which suffices; an empty alternative means anonymous access is allowed, an empty list that none applies.",
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/securityRequirement"
+          }
+        },
+        {
+          "$ref": "#/$defs/marker"
+        }
+      ]
+    },
+    "securitySource": {
+      "description": "Where `effectiveSecurity` comes from: the operation, the document's global `security`, or neither.",
+      "enum": ["operation", "global", "none"]
+    },
+    "extensions": {
+      "description": "The operation's `x-*` keys, except `x-specbound`.",
+      "$ref": "#/$defs/extensions"
+    }
+  },
+  "required": [
+    "method",
+    "path",
+    "tags",
+    "deprecated",
+    "parameters",
+    "responses",
+    "effectiveSecurity",
+    "securitySource",
+    "extensions"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "parameter": {
+      "description": "One parameter. Its identity is `in` and `name` (`parameter:query:limit`), else its index (`parameter:#0`).",
+      "type": "object",
+      "properties": {
+        "$key": {
+          "description": "The element's identity, stable when the spec list is reordered: `parameter:` followed by the spec's key. A repeated identity gets `#<index>` appended.",
+          "type": "string",
+          "pattern": "^parameter:"
+        },
+        "$pointer": {
+          "description": "The JSON pointer of the element in the spec file, such as `/paths/~1users/get/parameters/2`.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The parameter's name.",
+          "type": "string"
+        },
+        "in": {
+          "description": "Where the parameter is: `path`, `query`, `header` or `cookie` (`querystring` in OpenAPI 3.2).",
+          "type": "string"
+        },
+        "required": {
+          "description": "Whether the parameter is required; always `true` for a path parameter, `false` when the spec does not say.",
+          "type": "boolean"
+        },
+        "description": {
+          "description": "The parameter's description.",
+          "type": "string"
+        },
+        "deprecated": {
+          "description": "Whether the parameter is deprecated; `false` when the spec does not say.",
+          "type": "boolean"
+        },
+        "schema": {
+          "description": "The parameter's schema.",
+          "$ref": "#/$defs/schemaValue"
+        }
+      },
+      "required": ["$key", "$pointer", "required", "deprecated"],
+      "additionalProperties": false
+    },
+    "requestBody": {
+      "description": "The fields of the request body.",
+      "type": "object",
+      "properties": {
+        "required": {
+          "description": "Whether the request body is required; `false` when the spec does not say.",
+          "type": "boolean"
+        },
+        "description": {
+          "description": "The request body's description.",
+          "type": "string"
+        },
+        "contentTypes": {
+          "description": "The media types of `content`, such as `application/json`.",
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "$ref": "#/$defs/marker"
+            }
+          ]
+        },
+        "schemas": {
+          "description": "One element per media type of `content` that has a schema.",
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/contentSchema"
+                  },
+                  {
+                    "$ref": "#/$defs/markedElement"
+                  }
+                ]
+              }
+            },
+            {
+              "$ref": "#/$defs/marker"
+            }
+          ]
+        }
+      },
+      "required": ["required", "contentTypes", "schemas"],
+      "additionalProperties": false
+    },
+    "contentSchema": {
+      "description": "The schema of one media type. Its identity is the media type (`content:application/json`).",
+      "type": "object",
+      "properties": {
+        "$key": {
+          "description": "The element's identity, stable when the spec list is reordered: `content:` followed by the spec's key. A repeated identity gets `#<index>` appended.",
+          "type": "string",
+          "pattern": "^content:"
+        },
+        "$pointer": {
+          "description": "The JSON pointer of the element in the spec file, such as `/paths/~1users/get/parameters/2`.",
+          "type": "string"
+        },
+        "contentType": {
+          "description": "The media type, such as `application/json`.",
+          "type": "string"
+        },
+        "schema": {
+          "description": "The media type's schema; a marker if the media type entry is not a map.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/schemaValue"
+            },
+            {
+              "$ref": "#/$defs/marker"
+            }
+          ]
+        }
+      },
+      "required": ["$key", "$pointer", "contentType", "schema"],
+      "additionalProperties": false
+    },
+    "response": {
+      "description": "One response. Its identity is the status (`response:200`).",
+      "type": "object",
+      "properties": {
+        "$key": {
+          "description": "The element's identity, stable when the spec list is reordered: `response:` followed by the spec's key. A repeated identity gets `#<index>` appended.",
+          "type": "string",
+          "pattern": "^response:"
+        },
+        "$pointer": {
+          "description": "The JSON pointer of the element in the spec file, such as `/paths/~1users/get/parameters/2`.",
+          "type": "string"
+        },
+        "status": {
+          "description": "The status code or range as written in the spec, such as `200`, `4XX` or `default`.",
+          "type": "string"
+        },
+        "description": {
+          "description": "The response's description.",
+          "type": "string"
+        },
+        "contentTypes": {
+          "description": "The media types of the response's `content`.",
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "$ref": "#/$defs/marker"
+            }
+          ]
+        },
+        "headers": {
+          "description": "The response headers.",
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/header"
+                  },
+                  {
+                    "$ref": "#/$defs/markedElement"
+                  }
+                ]
+              }
+            },
+            {
+              "$ref": "#/$defs/marker"
+            }
+          ]
+        }
+      },
+      "required": ["$key", "$pointer", "status", "contentTypes", "headers"],
+      "additionalProperties": false
+    },
+    "header": {
+      "description": "One response header. Its identity is its name (`header:X-Rate-Limit`).",
+      "type": "object",
+      "properties": {
+        "$key": {
+          "description": "The element's identity, stable when the spec list is reordered: `header:` followed by the spec's key. A repeated identity gets `#<index>` appended.",
+          "type": "string",
+          "pattern": "^header:"
+        },
+        "$pointer": {
+          "description": "The JSON pointer of the element in the spec file, such as `/paths/~1users/get/parameters/2`.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The header's name.",
+          "type": "string"
+        },
+        "description": {
+          "description": "The header's description.",
+          "type": "string"
+        },
+        "required": {
+          "description": "Whether the header is required; `false` when the spec does not say.",
+          "type": "boolean"
+        }
+      },
+      "required": ["$key", "$pointer", "name", "required"],
+      "additionalProperties": false
+    },
+    "securityRequirement": {
+      "description": "One alternative of the security requirements. Its identity is its index (`security:0`).",
+      "type": "object",
+      "properties": {
+        "$key": {
+          "description": "The element's identity, stable when the spec list is reordered: `security:` followed by the spec's key. A repeated identity gets `#<index>` appended.",
+          "type": "string",
+          "pattern": "^security:"
+        },
+        "$pointer": {
+          "description": "The JSON pointer of the element in the spec file, such as `/paths/~1users/get/parameters/2`.",
+          "type": "string"
+        },
+        "schemes": {
+          "description": "The schemes that must all be satisfied; empty for anonymous access.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/securitySchemeUse"
+          }
+        }
+      },
+      "required": ["$key", "$pointer", "schemes"],
+      "additionalProperties": false
+    },
+    "securitySchemeUse": {
+      "description": "One security scheme of a requirement. Its identity is the scheme name (`scheme:bearerAuth`).",
+      "type": "object",
+      "properties": {
+        "$key": {
+          "description": "The element's identity, stable when the spec list is reordered: `scheme:` followed by the spec's key. A repeated identity gets `#<index>` appended.",
+          "type": "string",
+          "pattern": "^scheme:"
+        },
+        "$pointer": {
+          "description": "The JSON pointer of the element in the spec file, such as `/paths/~1users/get/parameters/2`.",
+          "type": "string"
+        },
+        "scheme": {
+          "description": "The name of the security scheme.",
+          "type": "string"
+        },
+        "scopes": {
+          "description": "The scopes or roles the scheme requires.",
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "$ref": "#/$defs/marker"
+            }
+          ]
+        }
+      },
+      "required": ["$key", "$pointer", "scheme", "scopes"],
+      "additionalProperties": false
+    },
+    "schemaValue": {
+      "description": "A JSON Schema as written in the spec, with its references resolved. A reference to a named schema is replaced by `{schemaRef, name}`; an unresolved reference by a marker. Anonymous inline schemas are inlined up to a depth limit.",
+      "anyOf": [
+        {
+          "type": "object"
+        },
+        {
+          "type": "boolean"
+        }
+      ]
+    },
+    "marker": {
+      "description": "Stands in for a part of the spec that could not be read. Any assertion that touches a marker is undetermined, never satisfied.",
+      "oneOf": [
+        {
+          "description": "An unresolved reference.",
+          "type": "object",
+          "properties": {
+            "$unresolved": {
+              "description": "The `$ref` that could not be resolved.",
+              "type": "string"
+            },
+            "cause": {
+              "description": "Why it is not resolved: a remote reference (not fetched), a missing target, a reference cycle, an invalid reference or one over a size or depth limit.",
+              "enum": ["remote", "missing", "recursive", "invalid", "limit"]
+            }
+          },
+          "required": ["$unresolved", "cause"],
+          "additionalProperties": false
+        },
+        {
+          "description": "A spec field that does not have the shape the observation needs.",
+          "type": "object",
+          "properties": {
+            "$invalid": {
+              "description": "The JSON pointer of the field in the spec file.",
+              "type": "string"
+            },
+            "expected": {
+              "description": "The shape the observation needs.",
+              "enum": ["list", "map"]
+            },
+            "found": {
+              "description": "The shape the field has in the spec.",
+              "enum": ["string", "number", "boolean", "null", "list", "map"]
+            }
+          },
+          "required": ["$invalid", "expected", "found"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "markedElement": {
+      "description": "A list element whose spec entry could not be read: its identity and pointer, then the fields of a marker. Any assertion that touches it is undetermined.",
+      "oneOf": [
+        {
+          "description": "An element that is an unresolved reference.",
+          "type": "object",
+          "properties": {
+            "$key": {
+              "description": "The element's identity.",
+              "type": "string"
+            },
+            "$pointer": {
+              "description": "The JSON pointer of the element in the spec file, such as `/paths/~1users/get/parameters/2`.",
+              "type": "string"
+            },
+            "$unresolved": {
+              "description": "The `$ref` that could not be resolved.",
+              "type": "string"
+            },
+            "cause": {
+              "description": "Why it is not resolved: a remote reference (not fetched), a missing target, a reference cycle, an invalid reference or one over a size or depth limit.",
+              "enum": ["remote", "missing", "recursive", "invalid", "limit"]
+            }
+          },
+          "required": ["$key", "$pointer", "$unresolved", "cause"],
+          "additionalProperties": false
+        },
+        {
+          "description": "An element that is not a map in the spec.",
+          "type": "object",
+          "properties": {
+            "$key": {
+              "description": "The element's identity.",
+              "type": "string"
+            },
+            "$pointer": {
+              "description": "The JSON pointer of the element in the spec file, such as `/paths/~1users/get/parameters/2`.",
+              "type": "string"
+            },
+            "$invalid": {
+              "description": "The JSON pointer of the field in the spec file.",
+              "type": "string"
+            },
+            "expected": {
+              "description": "The shape the observation needs.",
+              "enum": ["list", "map"]
+            },
+            "found": {
+              "description": "The shape the field has in the spec.",
+              "enum": ["string", "number", "boolean", "null", "list", "map"]
+            }
+          },
+          "required": ["$key", "$pointer", "$invalid", "expected", "found"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "extensions": {
+      "description": "The object's `x-*` keys with their values as written in the spec, except `x-specbound`.",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^x-"
+      }
+    }
+  }
+}

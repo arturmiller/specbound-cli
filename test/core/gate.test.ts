@@ -22,6 +22,8 @@ function finding(controlId: string, overrides: Partial<Finding> = {}): Finding {
     explanation: "required field operationId is missing",
     location: { path: "api/openapi.yaml", line: 3 },
     deviation: null,
+    capability: "openapi.operation/v1",
+    origin: { kind: "built-in" },
     ...overrides,
   };
 }
@@ -50,6 +52,7 @@ const assessment: Assessment = {
   findings: [failError, failWarning, failAccepted, undetermined, undeterminedAccepted],
   subjects: [],
   notices: [],
+  importedCapabilities: [],
 };
 
 describe("decideGate", () => {

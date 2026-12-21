@@ -1,0 +1,317 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:specbound:contracts:v1:openapi.schema",
+  "title": "openapi.schema/v1 observation",
+  "description": "The built-in observation of an `api.schema` subject: an entry of `components.schemas`, a standalone `.schema.json` file or one of its `$defs`, with references resolved. A schema that is an unresolved reference or not a schema at all is a marker.",
+  "anyOf": [
+    {
+      "$ref": "#/$defs/observation"
+    },
+    {
+      "$ref": "#/$defs/marker"
+    }
+  ],
+  "$defs": {
+    "observation": {
+      "description": "The fields of a named schema. Fields other than lists are absent when absent in the spec.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The schema's name: its key in `components.schemas` or `$defs`; for a `.schema.json` file its `title`, else its path.",
+          "type": "string"
+        },
+        "type": {
+          "description": "The schema's `type`: a type name or, in OpenAPI 3.1 and later, a list of them.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "title": {
+          "description": "The schema's title.",
+          "type": "string"
+        },
+        "description": {
+          "description": "The schema's description.",
+          "type": "string"
+        },
+        "format": {
+          "description": "The schema's format, such as `uuid`.",
+          "type": "string"
+        },
+        "deprecated": {
+          "description": "Whether the schema is deprecated; `false` when the spec does not say.",
+          "type": "boolean"
+        },
+        "required": {
+          "description": "The names of the required properties.",
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "$ref": "#/$defs/marker"
+            }
+          ]
+        },
+        "properties": {
+          "description": "The properties, one element per entry of `properties`.",
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/property"
+                  },
+                  {
+                    "$ref": "#/$defs/markedElement"
+                  }
+                ]
+              }
+            },
+            {
+              "$ref": "#/$defs/marker"
+            }
+          ]
+        },
+        "enum": {
+          "description": "The allowed values.",
+          "type": "array"
+        },
+        "items": {
+          "description": "The schema of array items.",
+          "$ref": "#/$defs/schemaValue"
+        },
+        "additionalProperties": {
+          "description": "The schema of properties not named in `properties`.",
+          "$ref": "#/$defs/schemaValue"
+        },
+        "allOf": {
+          "description": "Schemas that must all match.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/schemaValue"
+          }
+        },
+        "oneOf": {
+          "description": "Schemas of which exactly one must match.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/schemaValue"
+          }
+        },
+        "anyOf": {
+          "description": "Schemas of which at least one must match.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/schemaValue"
+          }
+        },
+        "not": {
+          "description": "A schema that must not match.",
+          "$ref": "#/$defs/schemaValue"
+        },
+        "extensions": {
+          "description": "The schema's `x-*` keys, except `x-specbound`.",
+          "$ref": "#/$defs/extensions"
+        }
+      },
+      "required": ["name", "deprecated", "required", "properties", "extensions"],
+      "additionalProperties": false
+    },
+    "property": {
+      "description": "One property. Its identity is its name (`property:id`).",
+      "type": "object",
+      "properties": {
+        "$key": {
+          "description": "The element's identity, stable when the spec list is reordered: `property:` followed by the spec's key. A repeated identity gets `#<index>` appended.",
+          "type": "string",
+          "pattern": "^property:"
+        },
+        "$pointer": {
+          "description": "The JSON pointer of the element in the spec file, such as `/paths/~1users/get/parameters/2`.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The property's name.",
+          "type": "string"
+        },
+        "required": {
+          "description": "Whether the schema's `required` names the property.",
+          "type": "boolean"
+        },
+        "type": {
+          "description": "The property's `type`.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "format": {
+          "description": "The property's format.",
+          "type": "string"
+        },
+        "description": {
+          "description": "The property's description.",
+          "type": "string"
+        },
+        "ref": {
+          "description": "The named schema the property refers to, if it is a reference to one.",
+          "$ref": "#/$defs/schemaRef"
+        }
+      },
+      "required": ["$key", "$pointer", "name", "required"],
+      "additionalProperties": false
+    },
+    "schemaRef": {
+      "description": "A reference to a named schema, which is not inlined.",
+      "type": "object",
+      "properties": {
+        "schemaRef": {
+          "description": "Where the named schema is: `<spec path>#<pointer>`, the location of its `api.schema` subject.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The named schema's name.",
+          "type": "string"
+        }
+      },
+      "required": ["schemaRef", "name"],
+      "additionalProperties": false
+    },
+    "schemaValue": {
+      "description": "A JSON Schema as written in the spec, with its references resolved. A reference to a named schema is replaced by `{schemaRef, name}`; an unresolved reference by a marker. Anonymous inline schemas are inlined up to a depth limit.",
+      "anyOf": [
+        {
+          "type": "object"
+        },
+        {
+          "type": "boolean"
+        }
+      ]
+    },
+    "marker": {
+      "description": "Stands in for a part of the spec that could not be read. Any assertion that touches a marker is undetermined, never satisfied.",
+      "oneOf": [
+        {
+          "description": "An unresolved reference.",
+          "type": "object",
+          "properties": {
+            "$unresolved": {
+              "description": "The `$ref` that could not be resolved.",
+              "type": "string"
+            },
+            "cause": {
+              "description": "Why it is not resolved: a remote reference (not fetched), a missing target, a reference cycle, an invalid reference or one over a size or depth limit.",
+              "enum": ["remote", "missing", "recursive", "invalid", "limit"]
+            }
+          },
+          "required": ["$unresolved", "cause"],
+          "additionalProperties": false
+        },
+        {
+          "description": "A spec field that does not have the shape the observation needs.",
+          "type": "object",
+          "properties": {
+            "$invalid": {
+              "description": "The JSON pointer of the field in the spec file.",
+              "type": "string"
+            },
+            "expected": {
+              "description": "The shape the observation needs.",
+              "enum": ["list", "map"]
+            },
+            "found": {
+              "description": "The shape the field has in the spec.",
+              "enum": ["string", "number", "boolean", "null", "list", "map"]
+            }
+          },
+          "required": ["$invalid", "expected", "found"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "markedElement": {
+      "description": "A list element whose spec entry could not be read: its identity and pointer, then the fields of a marker. Any assertion that touches it is undetermined.",
+      "oneOf": [
+        {
+          "description": "An element that is an unresolved reference.",
+          "type": "object",
+          "properties": {
+            "$key": {
+              "description": "The element's identity.",
+              "type": "string"
+            },
+            "$pointer": {
+              "description": "The JSON pointer of the element in the spec file, such as `/paths/~1users/get/parameters/2`.",
+              "type": "string"
+            },
+            "$unresolved": {
+              "description": "The `$ref` that could not be resolved.",
+              "type": "string"
+            },
+            "cause": {
+              "description": "Why it is not resolved: a remote reference (not fetched), a missing target, a reference cycle, an invalid reference or one over a size or depth limit.",
+              "enum": ["remote", "missing", "recursive", "invalid", "limit"]
+            }
+          },
+          "required": ["$key", "$pointer", "$unresolved", "cause"],
+          "additionalProperties": false
+        },
+        {
+          "description": "An element that is not a map in the spec.",
+          "type": "object",
+          "properties": {
+            "$key": {
+              "description": "The element's identity.",
+              "type": "string"
+            },
+            "$pointer": {
+              "description": "The JSON pointer of the element in the spec file, such as `/paths/~1users/get/parameters/2`.",
+              "type": "string"
+            },
+            "$invalid": {
+              "description": "The JSON pointer of the field in the spec file.",
+              "type": "string"
+            },
+            "expected": {
+              "description": "The shape the observation needs.",
+              "enum": ["list", "map"]
+            },
+            "found": {
+              "description": "The shape the field has in the spec.",
+              "enum": ["string", "number", "boolean", "null", "list", "map"]
+            }
+          },
+          "required": ["$key", "$pointer", "$invalid", "expected", "found"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "extensions": {
+      "description": "The object's `x-*` keys with their values as written in the spec, except `x-specbound`.",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^x-"
+      }
+    }
+  }
+}

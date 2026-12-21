@@ -28,6 +28,7 @@ const CATALOG: CatalogRevision = {
   commit: "3f2c1a9".padEnd(40, "0"),
   capabilities: [],
   controls: [],
+  capabilitySchemas: {},
 };
 
 function finding(controlId: string, overrides: Partial<Finding> = {}): Finding {
@@ -48,6 +49,8 @@ function finding(controlId: string, overrides: Partial<Finding> = {}): Finding {
     explanation: `${controlId} is violated`,
     location: { path: USERS.spec, line: USERS.line },
     deviation: null,
+    capability: "openapi.operation/v1",
+    origin: { kind: "built-in" },
     ...overrides,
   };
 }
@@ -65,6 +68,7 @@ function assessment(revision: string, parts: Partial<Assessment>): Assessment {
     findings: [],
     subjects: [USERS],
     notices: [],
+    importedCapabilities: [],
     ...parts,
   };
 }
@@ -240,7 +244,73 @@ describe("renderMarkdown", () => {
     const notComparedAt = out.indexOf("### Not compared (1)");
     expect(previouslyAt).toBeGreaterThan(-1);
     expect(notComparedAt).toBeGreaterThan(previouslyAt);
+    expect(out.slice(notComparedAt)).toContain("The base could not be assessed.");
     expect(out.slice(notComparedAt)).toContain("**OP\\-001**");
+  });
+
+  it("explains not compared findings on a capability the base had no observations for", () => {
+    const imported = {
+      capability: "acme.lint/v1",
+      origin: { kind: "import" as const, name: "acme-lint", version: "1.0.0" },
+    };
+    const base = assessment(BASE_SHA, {});
+    const head = assessment("working-tree", {
+      findings: [finding("LINT-001", imported)],
+      importedCapabilities: ["acme.lint/v1"],
+    });
+    const out = renderMarkdown(buildReport(run(head, base)));
+    expect(out).toContain("### Not compared (1)");
+    expect(out).toContain(
+      "No base observations for the imported capability; see --base-observations.",
+    );
+    expect(out).not.toContain("could not be assessed");
+  });
+
+  it("shows the origin of accepted and fixed imported findings", () => {
+    const imported = {
+      capability: "acme.lint/v1",
+      origin: { kind: "import" as const, name: "acme-lint", version: "1.0.0" },
+    };
+    const base = assessment(BASE_SHA, {
+      findings: [finding("LINT-003", imported)],
+      importedCapabilities: ["acme.lint/v1"],
+    });
+    const head = assessment("working-tree", {
+      findings: [
+        finding("LINT-004", {
+          ...imported,
+          deviation: { justification: "Known lint noise", path: ".specbound.yaml", line: 4 },
+        }),
+      ],
+      importedCapabilities: ["acme.lint/v1"],
+    });
+    const out = renderMarkdown(buildReport(run(head, base)));
+    const origin = " · observation from acme\\-lint 1\\.0\\.0";
+    expect(out).toContain(
+      `### Fixed (1)\n\n- **LINT\\-003** Title of LINT\\-003: GET /users (api/openapi\\.yaml:14)${origin}\n`,
+    );
+    expect(out).toContain(`Justification: Known lint noise${origin}\n`);
+  });
+
+  it("shows the origin of an imported finding", () => {
+    const head = assessment("working-tree", {
+      findings: [
+        finding("LINT-001", {
+          explanation: "clean is false",
+          remediation: "Fix the lint errors.",
+          capability: "acme.lint/v1",
+          origin: { kind: "import", name: "acme-lint", version: "1.0.0" },
+        }),
+        finding("LINT-002", {
+          capability: "acme.lint/v1",
+          origin: { kind: "import", name: "@acme_lint", version: null },
+        }),
+      ],
+    });
+    const out = renderMarkdown(buildReport(run(head, null)));
+    expect(out).toContain("clean is false · observation from acme\\-lint 1\\.0\\.0<br>\n  Fix: ");
+    expect(out).toContain("LINT\\-002 is violated · observation from @⁠acme\\_lint\n");
+    expect(renderMarkdown(buildReport(run(headA, baseA)))).not.toContain("observation from");
   });
 
   it("has no notices section without notices", () => {

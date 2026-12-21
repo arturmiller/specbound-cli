@@ -1,0 +1,9 @@
+id: LINT-001
+title: Operations pass the linter
+appliesTo:
+  kind: api.operation
+capability: acme.lint/v1
+assertions:
+  - operator: equals
+    path: clean
+    expected: true

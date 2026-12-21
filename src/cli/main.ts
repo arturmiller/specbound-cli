@@ -1,8 +1,13 @@
-import { Command, CommanderError, Option } from "commander";
-import { SpecboundError } from "../core/index.js";
+import { Argument, Command, CommanderError, Option } from "commander";
+import { SCHEMA_NAMES, type SchemaName, SpecboundError, type SubjectKind } from "../core/index.js";
 import { CONFIG_FILE, ISSUES_URL, TOOL_NAME } from "../names.js";
+import { runCatalogResolve, runCatalogTest, runCatalogValidate } from "./catalog.js";
 import { type CheckOptions, runCheck } from "./check.js";
+import { runExplain } from "./explain.js";
+import { runInit } from "./init.js";
+import { runInspectEval, runInspectObservations, runInspectSubjects } from "./inspect.js";
 import { escapeControl, neutraliseWorkflowCommands } from "./render/escape.js";
+import { runSchema } from "./schema.js";
 import { packageVersion } from "./version.js";
 
 export interface CliIO {
@@ -28,6 +33,8 @@ interface CheckCommandOptions extends GlobalOptions {
   base?: string;
   baseCommit?: string;
   catalog?: string[];
+  observations?: string[];
+  baseObservations?: string[];
   gate?: CheckOptions["gate"];
   configFrom?: CheckOptions["configFrom"];
   undetermined?: CheckOptions["undetermined"];
@@ -35,6 +42,19 @@ interface CheckCommandOptions extends GlobalOptions {
   json?: string;
   sarif?: string;
   markdown?: string;
+}
+
+interface InspectCommandOptions extends GlobalOptions {
+  spec?: string;
+  kind?: SubjectKind;
+  catalog?: string[];
+  observations?: string[];
+}
+
+interface InitCommandOptions extends GlobalOptions {
+  catalog?: string[];
+  spec?: string[];
+  force?: boolean;
 }
 
 function collect(value: string, previous: string[] = []): string[] {
@@ -97,6 +117,16 @@ export async function main(argv: string[], unguarded: CliIO): Promise<number> {
     )
     .option("--base-commit <sha>", "compare with exactly this commit")
     .option("--catalog <source>", "catalog source, repeatable; replaces the profile", collect)
+    .option(
+      "--observations <path>",
+      "import file or directory of observations for the head, repeatable",
+      collect,
+    )
+    .option(
+      "--base-observations <path>",
+      "import file or directory of observations for the base, repeatable",
+      collect,
+    )
     .addOption(
       new Option("--gate <mode>", "what blocks (default: new when comparing, else all)").choices([
         "new",
@@ -134,6 +164,8 @@ export async function main(argv: string[], unguarded: CliIO): Promise<number> {
           base: options.base,
           baseCommit: options.baseCommit,
           catalog: options.catalog ?? [],
+          observations: options.observations ?? [],
+          baseObservations: options.baseObservations ?? [],
           gate: options.gate,
           configFrom: options.configFrom,
           undetermined: options.undetermined,
@@ -148,6 +180,156 @@ export async function main(argv: string[], unguarded: CliIO): Promise<number> {
         },
         io,
       );
+    });
+
+  program
+    .command("init")
+    .description(`write ${CONFIG_FILE}, with each catalog pinned to a commit`)
+    .option("--catalog <source>", "catalog source, repeatable; a tag or branch is pinned", collect)
+    .option(
+      "--spec <path>",
+      "spec to assess, repeatable (repository-relative path; default: discover)",
+      collect,
+    )
+    .option("--force", "overwrite an existing configuration file")
+    .action(async (_options: unknown, command: Command) => {
+      const options = command.optsWithGlobals<InitCommandOptions>();
+      exitCode = await runInit(
+        {
+          repo: options.repo,
+          config: options.config,
+          catalog: options.catalog ?? [],
+          spec: options.spec ?? [],
+          force: options.force === true,
+          offline: options.offline === true,
+        },
+        io,
+      );
+    });
+
+  program
+    .command("explain")
+    .description("show a control: severity, rationale, remediation, applicability and assertions")
+    .argument("<control>", "the control: ID or catalog-id:ID")
+    .option("--catalog <source>", "catalog source, repeatable; replaces the profile", collect)
+    .action(async (control: string, _options: unknown, command: Command) => {
+      const options = command.optsWithGlobals<InspectCommandOptions>();
+      exitCode = await runExplain(
+        {
+          repo: options.repo,
+          config: options.config,
+          catalog: options.catalog ?? [],
+          offline: options.offline === true,
+        },
+        control,
+        io,
+      );
+    });
+
+  const inspect = program
+    .command("inspect")
+    .description("show subjects, observations and evaluations of the working tree");
+  const SPEC = "the spec the subject is in (repository-relative path)";
+  const OBSERVATIONS = "import file or directory of observations, repeatable";
+
+  inspect
+    .command("subjects")
+    .description("list the subjects with selector, kind, file and line")
+    .option("--spec <path>", "only subjects of this spec (repository-relative path)")
+    .addOption(
+      new Option("--kind <kind>", "only subjects of this kind").choices([
+        "api.operation",
+        "api.schema",
+        "api.document",
+      ]),
+    )
+    .action(async (_options: unknown, command: Command) => {
+      const options = command.optsWithGlobals<InspectCommandOptions>();
+      exitCode = await runInspectSubjects(
+        { repo: options.repo, config: options.config, spec: options.spec, kind: options.kind },
+        io,
+      );
+    });
+
+  inspect
+    .command("observations")
+    .description("print a subject's observations as JSON, each with its origin")
+    .argument("<selector>", "the subject, such as GET /users or schema:User")
+    .option("--spec <path>", SPEC)
+    .option("--observations <path>", OBSERVATIONS, collect)
+    .action(async (selector: string, _options: unknown, command: Command) => {
+      const options = command.optsWithGlobals<InspectCommandOptions>();
+      exitCode = await runInspectObservations(
+        {
+          repo: options.repo,
+          config: options.config,
+          spec: options.spec,
+          observations: options.observations ?? [],
+        },
+        selector,
+        io,
+      );
+    });
+
+  inspect
+    .command("eval")
+    .description("evaluate one control on one subject and show how the determination came about")
+    .argument("<control>", "the control: ID or catalog-id:ID")
+    .argument("<selector>", "the subject, such as GET /users or schema:User")
+    .option("--spec <path>", SPEC)
+    .option("--catalog <source>", "catalog source, repeatable; replaces the profile", collect)
+    .option("--observations <path>", OBSERVATIONS, collect)
+    .action(async (control: string, selector: string, _options: unknown, command: Command) => {
+      const options = command.optsWithGlobals<InspectCommandOptions>();
+      exitCode = await runInspectEval(
+        {
+          repo: options.repo,
+          config: options.config,
+          spec: options.spec,
+          catalog: options.catalog ?? [],
+          observations: options.observations ?? [],
+          offline: options.offline === true,
+        },
+        control,
+        selector,
+        io,
+      );
+    });
+
+  const catalog = program.command("catalog").description("work with catalogs");
+
+  catalog
+    .command("resolve")
+    .description("print the profile line that pins a catalog source to a commit")
+    .argument("<source>", "the catalog source, such as github:acme/catalog@v1.0.0")
+    .action(async (source: string, _options: unknown, command: Command) => {
+      const options = command.optsWithGlobals<GlobalOptions>();
+      exitCode = await runCatalogResolve({ offline: options.offline === true }, source, io);
+    });
+
+  catalog
+    .command("validate")
+    .description("check a catalog directory and print every problem with file and line")
+    .argument("[path]", "the catalog directory (default: the current directory)")
+    .action(async (path: string | undefined) => {
+      exitCode = await runCatalogValidate(path, io);
+    });
+
+  catalog
+    .command("test")
+    .description("run a catalog's tests and print where determinations differ from expectations")
+    .argument("[path]", "the catalog directory (default: the current directory)")
+    .option("--update", "rewrite the expectations of each test file to the actual determinations")
+    .action(async (path: string | undefined, options: { update?: boolean }) => {
+      exitCode = await runCatalogTest(path, { update: options.update === true }, io);
+    });
+
+  program
+    .command("schema")
+    .description("print a JSON Schema: configuration, catalog, report, import file or observation")
+    .addArgument(new Argument("<name>", "the schema").choices(SCHEMA_NAMES))
+    .action((name: SchemaName) => {
+      exitCode = runSchema(name, io);
     });
 
   try {

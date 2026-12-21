@@ -1,9 +1,10 @@
-import type {
-  Notice,
-  Report,
-  ReportFinding,
-  ReportProblem,
-  SpecSummary,
+import {
+  type Notice,
+  notComparedReason,
+  type Report,
+  type ReportFinding,
+  type ReportProblem,
+  type SpecSummary,
 } from "../../core/index.js";
 import { CONFIG_FILE, TOOL_NAME } from "../../names.js";
 import { type Colors, colors } from "../color.js";
@@ -87,10 +88,25 @@ function findingHead(finding: ReportFinding, c: Colors): string[] {
   return [title + severity, padTo(`    ${subject}`, LOCATION_COLUMN) + location];
 }
 
+/** `observation from <name>[ <version>]` for a finding on imported observations, else null. */
+export function originText(finding: Pick<ReportFinding, "origin">): string | null {
+  const { origin } = finding;
+  if (origin === null || origin.kind !== "import") return null;
+  return origin.version === null
+    ? `observation from ${origin.name}`
+    : `observation from ${origin.name} ${origin.version}`;
+}
+
+/** The origin line of a finding on imported observations: none or one line. */
+function originLines(finding: ReportFinding): string[] {
+  const origin = originText(finding);
+  return origin === null ? [] : [`    ${e(origin)}`];
+}
+
 function findingBlock(finding: ReportFinding, c: Colors, quiet: boolean): string[] {
   const lines = findingHead(finding, c);
   if (!quiet) {
-    lines.push(`    ${e(finding.explanation)}`);
+    lines.push(`    ${e(finding.explanation)}`, ...originLines(finding));
     if (finding.remediation !== null) lines.push(...wrap("    fix: ", finding.remediation));
   }
   return lines;
@@ -98,7 +114,11 @@ function findingBlock(finding: ReportFinding, c: Colors, quiet: boolean): string
 
 function acceptedBlock(finding: ReportFinding, c: Colors): string[] {
   const justification = finding.deviation?.justification ?? "";
-  return [...findingHead(finding, c), ...wrap("    justification: ", justification)];
+  return [
+    ...findingHead(finding, c),
+    ...wrap("    justification: ", justification),
+    ...originLines(finding),
+  ];
 }
 
 function problemLine(problem: ReportProblem): string {
@@ -285,14 +305,23 @@ function comparisonBody(report: Report, c: Colors, options: BodyOptions): string
     for (const finding of previously) paragraphs.push(findingBlock(finding, c, options.quiet));
   }
   if (notCompared.length > 0) {
-    paragraphs.push([
-      c.yellow(`! ${notCompared.length} not compared (the base could not be assessed)`),
-    ]);
-    for (const finding of notCompared) paragraphs.push(findingBlock(finding, c, options.quiet));
+    for (const reason of ["base-unassessable", "no-base-observations"] as const) {
+      const group = notCompared.filter((finding) => notComparedReason(finding) === reason);
+      if (group.length === 0) continue;
+      const why =
+        reason === "no-base-observations"
+          ? "no base observations for the imported capability; see --base-observations"
+          : "the base could not be assessed";
+      paragraphs.push([c.yellow(`! ${group.length} not compared (${why})`)]);
+      for (const finding of group) paragraphs.push(findingBlock(finding, c, options.quiet));
+    }
   }
   if (report.removals.length > 0) paragraphs.push(["removed", ...report.removals.map(removalLine)]);
   if (fixed.length > 0) {
-    paragraphs.push(["fixed", ...fixed.flatMap((finding) => findingHead(finding, c))]);
+    paragraphs.push([
+      "fixed",
+      ...fixed.flatMap((finding) => [...findingHead(finding, c), ...originLines(finding)]),
+    ]);
   }
   if ((options.show === "all" || report.gate === "all") && existing.length > 0) {
     paragraphs.push(["existing"]);

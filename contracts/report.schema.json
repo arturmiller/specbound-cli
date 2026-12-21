@@ -246,10 +246,25 @@
           ]
         },
         "origin": {
-          "type": "object",
-          "properties": { "kind": { "enum": ["built-in", "import"] } },
-          "required": ["kind"],
-          "additionalProperties": false
+          "anyOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "properties": { "kind": { "const": "built-in" } },
+              "required": ["kind"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": { "const": "import" },
+                "name": { "type": "string", "minLength": 1 },
+                "version": { "anyOf": [{ "type": "null" }, { "type": "string" }] }
+              },
+              "required": ["kind", "name", "version"],
+              "additionalProperties": false
+            }
+          ]
         }
       },
       "required": [

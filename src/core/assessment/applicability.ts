@@ -6,7 +6,7 @@ export const KNOWN_SUBJECT_KINDS: ReadonlySet<string> = new Set([
   "api.schema",
 ]);
 
-interface ApplicabilityMatch {
+export interface ApplicabilityMatch {
   applicability: Applicability;
   explanation: string;
 }

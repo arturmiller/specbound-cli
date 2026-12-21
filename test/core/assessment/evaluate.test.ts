@@ -47,6 +47,7 @@ const subject = (observation: Record<string, unknown>): Subject => ({
   labels: { method: "get", path: "/users" },
   line: 10,
   observations: { "openapi.operation/v1": observation } as Subject["observations"],
+  origins: { "openapi.operation/v1": { kind: "built-in" } },
   extension: undefined,
 });
 function mustEvaluate(control: Control, subject: Subject): Evaluation {

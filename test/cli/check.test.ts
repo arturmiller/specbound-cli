@@ -1,53 +1,20 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import pkg from "../../package.json" with { type: "json" };
+import { readImports } from "../../src/cli/context.js";
 import { main } from "../../src/cli/main.js";
 import { validateContract } from "../../src/core/index.js";
 import { fixtureFiles } from "../helpers/fixtures.js";
 import { createRepo, type TestRepo } from "../helpers/git-repo.js";
 import { memoryIO } from "../helpers/io.js";
+import { basicRepo, catalogFiles, tempDir, testEnv } from "../helpers/repos.js";
 
 const run = promisify(execFile);
-const temps: string[] = [];
-
-afterEach(async () => {
-  for (const dir of temps.splice(0)) await rm(dir, { recursive: true, force: true });
-});
-
-async function tempDir(prefix: string): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), prefix));
-  temps.push(dir);
-  return dir;
-}
-
-/** Environment for a run: no colors, and a temporary catalog cache instead of the user's. */
-async function testEnv(extra: Record<string, string> = {}): Promise<Record<string, string>> {
-  return { NO_COLOR: "1", SPECBOUND_CACHE_DIR: await tempDir("specbound-cache-"), ...extra };
-}
-
-function catalogFiles(): Record<string, string> {
-  const files: Record<string, string> = {};
-  for (const [path, text] of Object.entries(fixtureFiles("catalogs/basic"))) {
-    files[`catalogs/basic/${path}`] = text;
-  }
-  return files;
-}
-
-/** test/fixtures/repos/basic at the root and the basic catalog at catalogs/basic, committed. */
-async function basicRepo(lifetime: "test" | "file" = "test"): Promise<TestRepo> {
-  const repo = await createRepo(
-    { ...fixtureFiles("repos/basic"), ...catalogFiles() },
-    { lifetime },
-  );
-  await repo.commit({}, "initial");
-  return repo;
-}
 
 const SPEC = "api/openapi.yaml";
 
@@ -326,7 +293,8 @@ describe("specbound check", () => {
     expect(io.out()).toContain("catalogs  org.example.rest-basics 1.0.0 (path:./catalogs/basic)");
   });
 
-  it("--catalog with a tag warns and names the resolved sha", async () => {
+  // Git-heavy: two repositories, a tag and a git+file fetch; slow on loaded Windows machines.
+  it("--catalog with a tag warns and names the resolved sha", { timeout: 30_000 }, async () => {
     const catalog = await createRepo(fixtureFiles("catalogs/basic"));
     const sha = await catalog.commit({}, "catalog");
     await run("git", ["tag", "v1.0.0"], { cwd: catalog.dir });
@@ -344,7 +312,7 @@ describe("specbound check", () => {
     expect(io.out()).toContain(`catalogs  org.example.rest-basics 1.0.0 (${sha.slice(0, 7)})`);
   });
 
-  it("--catalog with a branch warns that it is a branch", async () => {
+  it("--catalog with a branch warns that it is a branch", { timeout: 30_000 }, async () => {
     const catalog = await createRepo(fixtureFiles("catalogs/basic"));
     const sha = await catalog.commit({}, "catalog");
     await run("git", ["branch", "stable"], { cwd: catalog.dir });
@@ -910,5 +878,126 @@ describe("outputs", () => {
     const io = memoryIO({ cwd: await tempDir("specbound-out-"), env: await testEnv() });
     expect(await main(["check", "-C", basic().dir, "-c", "specbound.yaml"], io)).toBe(2);
     expect(io.err()).toBe("error: configuration file specbound.yaml is outside the repository\n");
+  });
+});
+
+describe("observation import", () => {
+  /** The basic repository with the imported catalog at catalogs/imported, committed. */
+  const imported = sharedRepo(async () => {
+    const files = { ...fixtureFiles("repos/basic"), ...catalogFiles("imported") };
+    const repo = await createRepo(files, { lifetime: "file" });
+    await repo.commit({}, "initial");
+    return repo;
+  });
+  const CATALOG = ["--catalog", "path:./catalogs/imported"];
+
+  /** An import file, written to a fresh directory outside the repository. */
+  async function importFile(
+    observations: { subject: string; capability?: string; value: object }[],
+  ): Promise<string> {
+    const path = join(await tempDir("specbound-imports-"), "lint.json");
+    const file = {
+      schemaVersion: 1,
+      origin: { name: "acme-lint", version: "1.0.0" },
+      observations: observations.map((o) => ({ capability: "acme.lint/v1", ...o })),
+    };
+    await writeFile(path, JSON.stringify(file));
+    return path;
+  }
+
+  /** GET /users fails the linter; the other operations pass. */
+  function lintFile(): Promise<string> {
+    return importFile([
+      { subject: "GET /users", value: { clean: false } },
+      { subject: "POST /users", value: { clean: true } },
+      { subject: "GET /health", value: { clean: true } },
+    ]);
+  }
+
+  function lintFinding(report: { findings: Record<string, unknown>[] }): Record<string, unknown> {
+    const found = report.findings.filter((f) => f.controlId === "LINT-001");
+    expect(found).toHaveLength(1);
+    return found[0] as Record<string, unknown>;
+  }
+
+  it("imports observations and names their origin", async () => {
+    const io = memoryIO({ cwd: imported().dir, env: await testEnv() });
+    expect(await main(["check", ...CATALOG, "--observations", await lintFile()], io)).toBe(1);
+    expect(io.out()).toContain("observation from acme-lint 1.0.0");
+    expect(io.out()).toContain(
+      [
+        "    GET /users                                    api/openapi.yaml:13",
+        "    comparison for clean does not match",
+        "    observation from acme-lint 1.0.0",
+        "",
+      ].join("\n"),
+    );
+    expect(lastLine(io.out())).toBe("blocked: 1 violation");
+  });
+
+  it("does not treat the capability schemas of a path: catalog as specs", async () => {
+    const io = memoryIO({ cwd: imported().dir, env: await testEnv() });
+    const argv = ["check", ...CATALOG, "--json", "-"];
+    expect(await main(argv, io)).toBe(0);
+    const report = JSON.parse(io.out());
+    expect(report.specs.map((spec: { path: string }) => spec.path)).toEqual(["api/openapi.yaml"]);
+  });
+
+  it("without base observations an imported violation is not compared and does not block", async () => {
+    const io = memoryIO({ cwd: imported().dir, env: await testEnv() });
+    const argv = ["check", "--base-commit", "HEAD", ...CATALOG, "--json", "-"];
+    expect(await main([...argv, "--observations", await lintFile()], io)).toBe(0);
+    const report = JSON.parse(io.out());
+    expect(validateContract("report", report)).toEqual([]);
+    const finding = lintFinding(report);
+    expect(finding.classification).toBe("not-compared");
+    expect(finding.origin).toEqual({ kind: "import", name: "acme-lint", version: "1.0.0" });
+    expect(report.outcome.blocked).toBe(false);
+  });
+
+  it("with base observations the same violation is existing", async () => {
+    const io = memoryIO({ cwd: imported().dir, env: await testEnv() });
+    const lint = await lintFile();
+    const argv = ["check", "--base-commit", "HEAD", ...CATALOG, "--json", "-"];
+    expect(await main([...argv, "--observations", lint, "--base-observations", lint], io)).toBe(0);
+    expect(lintFinding(JSON.parse(io.out())).classification).toBe("existing");
+  });
+
+  it("a directory imports its json files in name order", async () => {
+    const cwd = await tempDir("specbound-imports-");
+    const file = (name: string) =>
+      JSON.stringify({ schemaVersion: 1, origin: { name }, observations: [] });
+    await mkdir(join(cwd, "obs", "sub"), { recursive: true });
+    await mkdir(join(cwd, "obs", "dir.json"));
+    await writeFile(join(cwd, "obs", "b.json"), file("b"));
+    await writeFile(join(cwd, "obs", "a.json"), file("a"));
+    await writeFile(join(cwd, "obs", "notes.txt"), "not an import");
+    await writeFile(join(cwd, "obs", "sub", "x.json"), file("x"));
+    await writeFile(join(cwd, "single.json"), file("single"));
+    const imports = await readImports(["single.json", "obs"], cwd);
+    expect(imports.map((i) => i.path)).toEqual(["single.json", "obs/a.json", "obs/b.json"]);
+    expect(imports.map((i) => i.origin.name)).toEqual(["single", "a", "b"]);
+  });
+
+  it("a missing import path exits 2", async () => {
+    const io = memoryIO({ cwd: imported().dir, env: await testEnv() });
+    expect(await main(["check", ...CATALOG, "--observations", "nope.json"], io)).toBe(2);
+    expect(io.err()).toBe("error: import file nope.json does not exist\n");
+  });
+
+  it("an import file with a built-in capability exits 2", async () => {
+    const io = memoryIO({ cwd: imported().dir, env: await testEnv() });
+    const path = await importFile([
+      { subject: "GET /users", capability: "openapi.operation/v1", value: { clean: true } },
+    ]);
+    expect(await main(["check", ...CATALOG, "--observations", path], io)).toBe(2);
+    expect(io.err()).toContain("built-in capability openapi.operation/v1 cannot be imported");
+    expect(io.out()).toBe("");
+  });
+
+  it("--base-observations needs a comparison", async () => {
+    const io = memoryIO({ env: await testEnv() });
+    expect(await main(["check", "--base-observations", "lint.json"], io)).toBe(2);
+    expect(io.err()).toBe("error: --base-observations needs --base or --base-commit\n");
   });
 });

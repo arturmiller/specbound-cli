@@ -1,0 +1,17 @@
+# The basic spec, with the determination of every control on every subject it applies to.
+spec: tests/specs/basic.yaml
+expect:
+  DOC-001:
+    doc:tests/specs/basic.yaml: fail
+  OP-001:
+    GET /users: satisfied
+    POST /users: fail
+    GET /health: satisfied
+  OP-002:
+    GET /users: fail
+    POST /users: satisfied
+    GET /health: satisfied
+  SEC-001:
+    GET /users: satisfied
+    POST /users: satisfied
+    GET /health: fail
