@@ -233,6 +233,7 @@ describe("renderConfig", () => {
       profile: [
         { source: `github:acme/catalog@${"a".repeat(40)}`, comment: "v1.0.0" },
         { source: "path:./my catalogs", comment: null },
+        { source: "git+file:///C:/Users/RUNNER%7E1/cat@main", comment: null },
       ],
       specs: ["api/openapi.yaml", "api/my api.openapi.yaml", "null"],
     });
@@ -242,6 +243,7 @@ describe("renderConfig", () => {
         "profile:",
         `  - catalog: github:acme/catalog@${"a".repeat(40)}  # v1.0.0`,
         '  - catalog: "path:./my catalogs"',
+        "  - catalog: git+file:///C:/Users/RUNNER%7E1/cat@main",
         "specs:",
         "  - api/openapi.yaml",
         '  - "api/my api.openapi.yaml"',
@@ -252,7 +254,18 @@ describe("renderConfig", () => {
   });
 
   it("reads back as written", async () => {
-    const specs = ["api/openapi.yaml", "a b.yaml", "true", "~", "@x", "-x", "1.0", 'q"uote#'];
+    const specs = [
+      "api/openapi.yaml",
+      "a b.yaml",
+      "true",
+      "~",
+      "@x",
+      "-x",
+      "1.0",
+      'q"uote#',
+      "%x",
+      "a%20b",
+    ];
     const text = renderConfig({
       profile: [{ source: "path:./my catalogs", comment: null }],
       specs,

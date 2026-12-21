@@ -39,7 +39,7 @@ export interface ProfileEntry {
   comment: string | null;
 }
 
-const PLAIN = /^[A-Za-z0-9:@._/+~-]+$/;
+const PLAIN = /^[A-Za-z0-9:@._/+~%-]+$/;
 
 /** Whether `value`, written plainly, reads back as the same string (not `null`, `true`, `1.0`). */
 function readsBack(value: string): boolean {
