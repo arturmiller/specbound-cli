@@ -3,8 +3,13 @@ import { escapeControl as e } from "./escape.js";
 
 const GROUPS = new Set(["all", "any", "every", "some"]);
 
+/** Prose from YAML block scalars carries newlines; whitespace runs become single spaces. */
+function oneLine(value: string): string {
+  return value.replace(/\s+/g, " ").trim();
+}
+
 function field(label: string, value: string): string {
-  return `${label.padEnd(12)}${e(value)}`;
+  return `${label.padEnd(12)}${e(oneLine(value))}`;
 }
 
 function assertionLines(assertions: unknown[], depth: number): string[] {
@@ -28,7 +33,7 @@ export function renderControl(catalog: CatalogRevision, control: Control): strin
       : catalog.source;
   const labels = Object.entries(control.appliesTo.labels).map(([k, v]) => `${k}=${v}`);
   const lines = [
-    `${e(control.id)}  ${e(control.title)}`,
+    `${e(control.id)}  ${e(oneLine(control.title))}`,
     field("catalog", `${catalog.id} ${catalog.version} (${where})`),
     field("severity", control.severity),
     field(
