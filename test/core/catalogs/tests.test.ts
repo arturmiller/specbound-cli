@@ -210,6 +210,28 @@ describe("updateExpectations", () => {
     expect(parse(updated).expect).toEqual({ "SEC-001": { "GET /users": "satisfied" } });
   });
 
+  it("keeps everything outside expect byte for byte", () => {
+    const lines = [
+      "spec: tests/specs/basic.yaml",
+      "observations: [tests/observations/lint.json]",
+      "expect:",
+      "  SEC-001:",
+      "    GET /users: fail",
+      "# trailing comment",
+      "",
+    ];
+    const text = lines.join(String.fromCharCode(10));
+    const updated = updateExpectations(text, { "SEC-001": { "GET /users": "satisfied" } });
+    expect(updated).toBe(text.replace("fail", "satisfied"));
+  });
+
+  it("keeps keys after expect untouched", () => {
+    const lines = ["expect:", "  SEC-001:", "    GET /users: fail", "spec: [a.yaml]", ""];
+    const text = lines.join(String.fromCharCode(10));
+    const updated = updateExpectations(text, { "SEC-001": { "GET /users": "satisfied" } });
+    expect(updated).toBe(text.replace("fail", "satisfied"));
+  });
+
   it("adds expect to a file without it", () => {
     const updated = updateExpectations("spec: tests/specs/basic.yaml\n", {
       "SEC-001": { "GET /users": "fail" },

@@ -1,4 +1,4 @@
-import { parseDocument } from "yaml";
+import { Document, isMap, isNode, isScalar, parseDocument, type Scalar } from "yaml";
 import { assess } from "../assessment/assess.js";
 import type { Evaluation } from "../assessment/evaluate.js";
 import { DocumentError, type LoadedDocument, loadDocument } from "../documents/load.js";
@@ -164,9 +164,29 @@ export async function runCatalogTests(
   return results;
 }
 
-/** The text of a test file with `expect` set to `actual`; everything else, comments included, kept. */
+/**
+ * The text of a test file with `expect` set to `actual`. Only the `expect` entry is rewritten:
+ * everything else, comments and flow sequences included, stays byte for byte.
+ */
 export function updateExpectations(text: string, actual: CatalogTestResult["actual"]): string {
   const doc = parseDocument(text);
+  const block = new Document({ expect: actual }).toString().trimEnd();
+  const map = doc.contents;
+  if (isMap(map)) {
+    const pair = map.items.find((item) => isScalar(item.key) && item.key.value === "expect");
+    const start = isScalar(pair?.key) ? pair.key.range?.[0] : undefined;
+    if (pair !== undefined && start !== undefined) {
+      const value = pair.value;
+      const end = isNode(value) && value.range ? value.range[1] : (pair.key as Scalar).range?.[1];
+      if (end !== undefined) {
+        // A block value's range runs through its final line break; keep that break in place.
+        const kept = text.slice(0, end).trimEnd().length;
+        return text.slice(0, start) + block + text.slice(kept);
+      }
+    }
+    const separator = text === "" || text.endsWith("\n") ? "" : "\n";
+    return `${text}${separator}${block}\n`;
+  }
   doc.set("expect", actual);
   return String(doc);
 }
